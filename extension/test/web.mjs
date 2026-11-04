@@ -94,6 +94,24 @@ await test("Tab Tin nhắn: tin mẫu → cảnh báo", async () => {
   return r.cls.replace("result ", "");
 });
 
+await test("Trợ lý chat demo: kiểm tra link thật + trả lời soạn sẵn", async () => {
+  const lastBot = () => page.$$eval("#chat-log .chat-msg.bot", (m) => m.at(-1).innerText);
+  const send = async (text) => {
+    await page.type("#chat-input", text);
+    await page.click("#chat-send");
+  };
+  await page.click("#chat-open");
+  if (!/Bản demo/.test(await page.$eval("#chat-demo", (e) => e.innerText))) throw new Error("thiếu nhãn bản demo");
+  await send("https://secure-vietcombank-xacminh.top/login có sao không?");
+  await page.waitForFunction(() => /Lừa đảo/.test([...document.querySelectorAll("#chat-log .chat-msg.bot")].at(-1).innerText), { timeout: 60000 });
+  await send("Ngân hàng gọi xin mã OTP có thật không?");
+  if (!/không bao giờ/.test(await lastBot())) throw new Error("câu OTP trả lời sai");
+  await send("Thời tiết hôm nay thế nào?");
+  if (!/chưa có trong kịch bản/.test(await lastBot())) throw new Error("câu ngoài phạm vi trả lời sai");
+  await page.click("#chat-close");
+  return "link: Lừa đảo; OTP và câu ngoài phạm vi đúng";
+});
+
 await test("Nút báo kết quả sai gửi được", async () => {
   await page.click('.tab[data-tab="url"]');
   await page.$eval("#url-input", (e) => (e.value = ""));

@@ -221,6 +221,32 @@ button { font: inherit; cursor: pointer; }
 .cta .row { margin: 0; }
 .cta a.ghost { text-decoration: none; }
 
+/* ---------- Trợ lý chat (bản demo) ---------- */
+.chat-open { position: fixed; right: 20px; bottom: 20px; z-index: 50; box-shadow: var(--shadow-lg); }
+.chat-panel { position: fixed; right: 20px; bottom: 20px; z-index: 50; width: min(390px, calc(100vw - 24px));
+              height: min(600px, calc(100dvh - 24px)); display: flex; flex-direction: column; background: var(--card);
+              border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-lg); overflow: hidden; }
+.chat-panel.hidden, .chat-open.hidden, .chat-chips.hidden { display: none; }
+.chat-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+             background: var(--primary); color: var(--on-primary); }
+.chat-close { border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1; padding: 0 4px; }
+.chat-demo { margin: 0; padding: 8px 14px; font-size: 13px; line-height: 1.4;
+             background: var(--suspicious-soft); border-bottom: 1px solid var(--line); }
+.chat-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.chat-msg { max-width: 88%; padding: 8px 12px; border-radius: 12px; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+.chat-msg.bot { align-self: flex-start; background: var(--soft); border: 1px solid var(--line); }
+.chat-msg.user { align-self: flex-end; background: var(--primary); color: var(--on-primary); }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.chat-chip { border: 1px solid var(--line); background: var(--card); color: var(--primary); border-radius: 999px;
+             padding: 3px 10px; font-size: 12.5px; }
+.chat-chip:hover { background: var(--primary-soft); }
+.chat-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.chat-form input { min-width: 0; }
+@media (max-width: 480px) {
+  .chat-open { right: 12px; bottom: 12px; }
+  .chat-panel { right: 12px; bottom: 12px; }
+}
+
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 28px 16px; margin-top: 40px; border-top: 1px solid var(--line); }
 .foot a { color: inherit; }
 

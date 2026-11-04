@@ -21,7 +21,7 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v9"
+CACHE_VERSION = "v11"
 
 
 # Đuôi chỉ cơ quan nhà nước / trường học mới đăng ký được (VNNIC cấp có kiểm tra): mô hình học máy học từ tên miền
@@ -36,9 +36,11 @@ def ml_skipped(host: str) -> bool:
     - Trang phổ biến (mail.yahoo.com, coinbase.com — xem scripts/build_popular.py).
     - Đúng tên máy của nơi người dùng tự đăng nội dung (docs.google.com, gist.github.com): trang thật và
       trang lừa đảo dùng CÙNG tên máy nên chấm tên máy không phân biệt được; việc đó để luật đọc nội dung,
-      Gemini, Safe Browsing. Còn ten-tu-dat.github.io thì vẫn chấm (phần tên do người tạo trang đặt)."""
+      Gemini, Safe Browsing. Còn ten-tu-dat.github.io thì vẫn chấm (phần tên do người tạo trang đặt).
+    - Tên máy không có dấu chấm (localhost, máy nội bộ): không phải tên miền, mô hình chấm vô nghĩa
+      (localhost từng bị chấm 97% lừa đảo)."""
     host = host.lower().rstrip(".")
-    return bool(is_trusted_host(host) or RESTRICTED_SUFFIX.search(host) or is_popular(host)
+    return bool("." not in host or is_trusted_host(host) or RESTRICTED_SUFFIX.search(host) or is_popular(host)
                 or host in USER_CONTENT)
 
 

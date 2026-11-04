@@ -1,7 +1,7 @@
 // Service worker tối giản để trang kiểm tra cài được như ứng dụng trên điện thoại (PWA).
 // Chỉ lưu sẵn giao diện; mọi lời gọi kiểm tra (POST) luôn đi thẳng tới máy chủ.
-const CACHE = "phishguard-shell-v4";
-const SHELL = ["/", "/static/style.css?v=2", "/static/check.js?v=3", "/static/icon-192.png"];
+const CACHE = "phishguard-shell-v5";
+const SHELL = ["/", "/static/style.css?v=3", "/static/check.js?v=3", "/static/chat.js?v=1", "/static/icon-192.png"];
 const SHELL_PATHS = SHELL.map((u) => u.split("?")[0]);
 
 self.addEventListener("install", (event) => {

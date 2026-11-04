@@ -350,6 +350,8 @@ def test_predict_url_endpoint():
     assert r["used_in_analyze"] is False  # chính chủ: /analyze không cộng điểm học máy
     r = c.post("/predict-url", json={"url": "http://192.168.1.1/"}).json()
     assert r["probability"] is None and r["label"] == "safe"
+    r = c.post("/predict-url", json={"url": "http://localhost:8000/"}).json()
+    assert r["used_in_analyze"] is False  # không phải tên miền: /analyze không cộng điểm học máy
 
 
 def test_ml_bonus_is_capped():

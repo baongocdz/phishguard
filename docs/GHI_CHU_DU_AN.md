@@ -1,7 +1,7 @@
 # Ghi chú dự án PhishGuard
 
 > File này để tự xem lại: đã làm gì, cấu hình ở đâu, cái gì hay hỏng và vì sao lại làm như vậy.
-> Cập nhật lần cuối: 19/10/2026.
+> Cập nhật lần cuối: 04/11/2026.
 > **Không ghi mật khẩu / API key vào file này** — chúng nằm ở chỗ ghi trong mục 1.
 
 ---
@@ -348,6 +348,18 @@ Làm trên nhánh `ai-features` (Render chỉ deploy `main`, nên bản chạy t
 | 1. Mô hình URL XGBoost | **Xong** (xem mục 6). Báo cáo: `backend/eval/results/URL_MODEL_REPORT.md` |
 | 2. Dữ liệu trợ lý chat | **Đang làm** — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu). Bước tiếp: chấm sơ bộ bằng Qwen3-32B rồi duyệt |
 | 3–8 | Chưa làm |
+
+**Trợ lý chat bản demo (04/11/2026, để báo cáo tiến độ):** nút "Hỏi trợ lý" ở trang `/` (`backend/app/web/chat.js`).
+Chưa có mô hình AI: câu hỏi được trả lời **soạn sẵn theo từ khóa**; link trong tin nhắn thì gọi `/analyze` thật. Trên khung
+chat có nhãn "Bản demo". Chỉ chạy ở trang web, chưa có trong extension. Có mô hình thật (giai đoạn 3) thì thay `chatScripted`.
+Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app --port 8000`, mở http://localhost:8000).
+
+**Lỗi đã sửa cùng đợt:** XGBoost chấm `localhost` 97% lừa đảo (cụm "host", entropy) → trang ở máy bị banner "đáng ngờ".
+`ml_skipped` nay bỏ qua tên máy không có dấu chấm; `CACHE_VERSION` v11.
+
+**Lưu ý khi chạy test:** `npm run web-test` không kèm mã quản trị thì KHÔNG dọn báo cáo thử trong database thật. E2E chạy với
+`PHISHGUARD_RATE_LIMIT_PER_MINUTE=1000` (giới hạn 30/phút làm test Gmail treo). Test "Bấm link xong bấm Back" đôi khi lỗi
+(1 trong 4 lần chạy, chưa tìm nguyên nhân).
 
 **Việc tiếp theo (theo thứ tự):**
 1. Kaggle: notebook mới → import `training/kaggle/judge_drafts.ipynb` (bản code `76633d7e`) → GPU T4 x2, Internet On →
