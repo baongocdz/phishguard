@@ -125,6 +125,54 @@ async def delete_report(report_id: str, db=Depends(get_db)):
     return {"ok": True}
 
 
+class AccountIn(BaseModel):
+    bank: str = Field(pattern=r"^\d{6}$")
+    account: str = Field(min_length=4, max_length=19, pattern=r"^[0-9A-Za-z]+$")
+
+
+@router.get("/accounts")
+async def list_accounts(db=Depends(get_db)):
+    """STK bị báo (gom theo STK, nhiều người báo lên đầu) + STK đã xác nhận lừa đảo."""
+    from .accounts import bank_name
+
+    docs = await db["account_reports"].find({}).sort("at", -1).limit(2000).to_list()
+    groups: dict[tuple[str, str], dict] = {}
+    for d in docs:
+        g = groups.setdefault((d["bank"], d["account"]), {
+            "bank": d["bank"], "bank_name": bank_name(d["bank"]), "account": d["account"],
+            "reporters": set(), "reports": 0, "last_at": d["at"], "notes": []})
+        g["reporters"].add(d.get("reporter"))
+        g["reports"] += 1
+        if d.get("note") and len(g["notes"]) < 3:
+            g["notes"].append(d["note"])
+    reported = sorted(({**g, "reporters": len(g["reporters"])} for g in groups.values()),
+                      key=lambda g: (-g["reporters"], g["last_at"]))
+    confirmed = await db["scam_accounts"].find({}).sort("added_at", -1).limit(1000).to_list()
+    return {"reported": reported,
+            "confirmed": [{"bank": c["bank"], "bank_name": bank_name(c["bank"]), "account": c["account"],
+                           "added_at": c.get("added_at")} for c in confirmed]}
+
+
+@router.post("/accounts")
+async def confirm_account(body: AccountIn, db=Depends(get_db)):
+    key = {"bank": body.bank, "account": body.account.upper()}
+    await db["scam_accounts"].update_one(key, {"$set": {**key, "added_at": datetime.now(timezone.utc)}}, upsert=True)
+    return {"ok": True}
+
+
+@router.delete("/accounts/{bank}/{account}")
+async def unconfirm_account(bank: str, account: str, db=Depends(get_db)):
+    await db["scam_accounts"].delete_one({"bank": bank, "account": account.upper()})
+    return {"ok": True}
+
+
+@router.delete("/account-reports/{bank}/{account}")
+async def dismiss_account_reports(bank: str, account: str, db=Depends(get_db)):
+    """Báo cáo sai (vd STK của shop thật bị đối thủ báo): xóa hết báo cáo của STK này."""
+    await db["account_reports"].delete_many({"bank": bank, "account": account.upper()})
+    return {"ok": True}
+
+
 class DomainIn(BaseModel):
     domain: str = Field(max_length=253)
 

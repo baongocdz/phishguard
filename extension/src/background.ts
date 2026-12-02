@@ -1,6 +1,8 @@
 import { allowAlways, allowOnce, applyAdRules } from "./adblock";
-import { analyze, analyzeEmail, analyzeUrl, sendReport } from "./analyzer";
+import { analyze, analyzeEmail, analyzeUrl, checkAccount, reportAccount, sendReport } from "./analyzer";
 import { recordClick, watchPopunders } from "./popunder";
+import { allowHost, checkPassword, savePassword } from "./pwguard-bg";
+import { loadImage, scanImage } from "./qr";
 import type { AnalysisResult, EmailInfo, EmailResult, ExtMessage, HistoryItem, PageInfo } from "./types";
 
 const resultKey = (tabId: number) => `result:${tabId}`;
@@ -44,6 +46,18 @@ async function handleEmail(email: EmailInfo, tabId: number | undefined, url: str
   return result;
 }
 
+/** Ảnh người dùng rê chuột lên (qrhover.ts): tải ảnh bằng quyền của extension rồi đọc mã QR. */
+async function decodeQr(url: string): Promise<string[]> {
+  if (!/^(https?|data):/i.test(url)) return [];
+  const img = await loadImage(url);
+  if (!img) return [];
+  try {
+    return scanImage(img.source, img.width, img.height, 5, 1500).map((h) => h.text);
+  } finally {
+    img.close();
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg: ExtMessage, sender, sendResponse) => {
   if (msg.type === "CLICK" && sender.tab?.id !== undefined) {
     recordClick(sender.tab.id, msg.click);
@@ -72,6 +86,46 @@ chrome.runtime.onMessage.addListener((msg: ExtMessage, sender, sendResponse) => 
       }
       sendResponse(r);
     });
+    return true;
+  }
+  // Cảnh báo mật khẩu: tên miền lấy từ sender.url (khung gửi tin), không tin dữ liệu trang tự khai.
+  if (msg.type === "PW_SAVE" || msg.type === "PW_CHECK" || msg.type === "PW_ALLOW") {
+    let host = "";
+    try { host = new URL(sender.url ?? "").hostname; } catch { /* bỏ qua */ }
+    if (!host || !sender.tab) {
+      sendResponse(null);
+      return false;
+    }
+    if (msg.type === "PW_SAVE") savePassword(host, msg.password).then(sendResponse);
+    else if (msg.type === "PW_ALLOW") allowHost(host).then(() => sendResponse(true));
+    else {
+      checkPassword(host, msg.password).then(async (label) => {
+        if (label) await addHistory({ url: `${host} (mật khẩu ${label})`, verdict: "phishing", score: 1, kind: "password", at: Date.now() });
+        sendResponse(label);
+      });
+    }
+    return true;
+  }
+  if (msg.type === "PW_LEAVE" && sender.tab?.id !== undefined) {
+    const tabId = sender.tab.id;
+    chrome.tabs.goBack(tabId).catch(() => chrome.tabs.update(tabId, { url: "about:blank" }));
+    return false;
+  }
+  if (msg.type === "CHECK_ACCOUNT") {
+    checkAccount(msg.bank, msg.account).then(async (r) => {
+      if (r && r.verdict !== "unknown") {
+        await addHistory({ url: `STK ${msg.account} (${r.bank_name})`, verdict: r.verdict, score: 1, kind: "qr", at: Date.now() });
+      }
+      sendResponse(r);
+    });
+    return true;
+  }
+  if (msg.type === "REPORT_ACCOUNT") {
+    reportAccount(msg.bank, msg.account, msg.note).then(sendResponse);
+    return true;
+  }
+  if (msg.type === "QR_DECODE" && sender.tab) {
+    decodeQr(msg.src ?? msg.dataUrl ?? "").then(sendResponse);
     return true;
   }
   if (msg.type === "AD_ALLOW") {

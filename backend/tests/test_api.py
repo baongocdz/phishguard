@@ -693,3 +693,43 @@ def test_gemini_quota_exhausted_pauses_calls(monkeypatch):
 def test_retry_after_parsing():
     assert gemini_client._retry_after("Please retry in 18h11m57.6s.") == 18 * 3600 + 11 * 60 + 57.6
     assert gemini_client._retry_after("no hint") == 60.0
+
+
+# ---------------- Số tài khoản trong VietQR bị tố cáo ----------------
+def _acc(account="0123456789", bank="970436", note=""):
+    return {"bank": bank, "account": account, "note": note}
+
+
+def test_unreported_account_is_unknown_not_safe():
+    c, _ = make_client()
+    r = c.post("/check-account", json=_acc()).json()
+    assert r["verdict"] == "unknown" and r["bank_name"] == "Vietcombank" and r["reporters"] == 0
+    assert "KHÔNG" in r["reasons"][0]
+
+
+def test_account_reports_need_distinct_people():
+    c, db = make_client()
+    for _ in range(5):  # một người báo 5 lần vẫn chỉ tính 1
+        c.post("/report-account", json=_acc(note="shop ảo"), headers={"X-Forwarded-For": "198.51.100.7"})
+    assert c.post("/check-account", json=_acc()).json()["verdict"] == "unknown"
+    for ip in ("198.51.100.8", "198.51.100.9"):
+        c.post("/report-account", json=_acc(), headers={"X-Forwarded-For": ip})
+    r = c.post("/check-account", json=_acc()).json()
+    assert r["verdict"] == "suspicious" and r["reporters"] == 3
+    # Cùng số nhưng ngân hàng khác: không bị vạ lây.
+    assert c.post("/check-account", json=_acc(bank="970418")).json()["verdict"] == "unknown"
+    assert all("198.51" not in d["reporter"] for d in db["account_reports"].docs)
+
+
+def test_confirmed_scam_account_is_phishing_case_insensitive():
+    c, db = make_client()
+    db["scam_accounts"].docs.append({"bank": "970422", "account": "VQRABC123"})
+    r = c.post("/check-account", json=_acc(account="vqrabc123", bank="970422")).json()
+    assert r["verdict"] == "phishing" and r["bank_name"] == "MB Bank"
+
+
+def test_account_request_is_validated():
+    c, _ = make_client()
+    assert c.post("/check-account", json=_acc(bank="97043")).status_code == 422
+    assert c.post("/check-account", json=_acc(account="0123-456")).status_code == 422
+    assert c.post("/report-account", json=_acc(account="1" * 25)).status_code == 422

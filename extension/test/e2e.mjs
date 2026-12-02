@@ -59,8 +59,14 @@ const PAGES = {
     <a id="ov" href="${BASE}/clean.html?overlay" target="_blank"
        style="position:fixed;inset:0;opacity:0;z-index:9999"></a></body>`,
 };
+const IMAGES = {}; // "/img/x.png" → Buffer, test QR điền vào
 const server = http.createServer((req, res) => {
   const path = req.url.split("?")[0];
+  if (IMAGES[path]) {
+    res.writeHead(200, { "Content-Type": "image/png" }); // không có CORS: trang không đọc được điểm ảnh
+    res.end(IMAGES[path]);
+    return;
+  }
   try {
     const body = PAGES[path] ?? readFileSync(join(ROOT, "test", path.replace(/^\/+/, "")));
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -79,6 +85,7 @@ const browser = await puppeteer.launch({
 
 const results = [];
 async function test(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // ONLY="Mật khẩu" → chỉ chạy các test có chữ này
   const t = Date.now();
   try {
     const info = await fn();
@@ -418,19 +425,44 @@ await test("Gmail: mở thư 1, quay ra, mở thư 2 (không F5) → thư 2 cũn
   }
 });
 
-await test("Popup: nút 'Quét mã QR trên màn hình' đọc được mã và chấm link", async () => {
-  const QRCode = (await import("qrcode")).default;
-  const qr = await QRCode.toDataURL("https://secure-vietcombank-xacminh.top/login", { width: 360, margin: 4 });
+// ---------- Mã QR ----------
+// Trang có 10 mã: ảnh khác tên miền (link lừa đảo), canvas nhỏ (VietQR), PNG nền trong suốt, SVG nằm dưới
+// màn hình (phải cuộn mới thấy), và 1 ảnh chứa 6 mã. Bản cũ chỉ đọc ảnh chụp màn hình và dừng ở mã đầu tiên.
+const QR_BAD = "https://secure-vietcombank-xacminh.top/login";
+const VIETQR = "00020101021238540010A00000072701240006970436011012345678900208QRIBFTTA53037045405500005802VN6304ABCD";
+const QRCode = (await import("qrcode")).default;
+IMAGES["/img/bad.png"] = await QRCode.toBuffer(QR_BAD, { width: 300, margin: 4 });
+// SVG cần kích thước (thư viện qrcode chỉ ghi viewBox).
+const qrSvg = (await QRCode.toString("https://www.google.com/", { type: "svg", margin: 2 })).replace("<svg ", '<svg width="180" height="180" ');
+PAGES["/qr.html"] = `<!doctype html><meta charset="utf-8"><title>Nhiều mã QR</title>
+  <body style="margin:0;padding:20px;font:14px sans-serif">
+  <div style="display:flex;gap:30px;align-items:flex-start">
+    <img id="bad" src="${BASE}/img/bad.png" width="300" height="300">
+    <canvas id="pay" width="110" height="110"></canvas>
+    <img id="clear" src="${await QRCode.toDataURL("https://vnexpress.net/", { width: 200, margin: 2, color: { light: "#0000" } })}" width="200">
+  </div>
+  <div style="height:1600px"></div>
+  ${qrSvg}
+  <div style="height:200px"></div>
+  <canvas id="grid" width="660" height="440"></canvas>
+  <script>
+    const g = document.getElementById("grid").getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 660, 440);
+    ${JSON.stringify(await Promise.all([1, 2, 3, 4, 5, 6].map((i) => QRCode.toDataURL(`https://example.com/poster-${i}`, { width: 180, margin: 1 }))))}
+      .forEach((src, i) => { const m = new Image(); m.onload = () => g.drawImage(m, 30 + (i % 3) * 210, 30 + Math.floor(i / 3) * 210); m.src = src; });
+    const im = new Image();
+    im.onload = () => document.getElementById("pay").getContext("2d").drawImage(im, 0, 0, 110, 110);
+    im.src = ${JSON.stringify(await QRCode.toDataURL(VIETQR, { width: 110, margin: 2 }))};
+  </script></body>`;
+
+await test("Popup: quét QR → đọc đủ 10 mã (ngoài màn hình, 6 mã/1 ảnh...)", async () => {
   const qrPage = await browser.newPage();
   await qrPage.setViewport({ width: 900, height: 700 });
-  // Trang http thật (extension không chụp được about:blank).
-  await qrPage.goto(`${SAFE}/clean.html`);
-  await qrPage.evaluate((src) => {
-    document.body.style.cssText = "margin:0;display:grid;place-items:center;height:100vh;background:#fff";
-    document.body.innerHTML = `<img src="${src}" width="360" height="360">`;
-  }, qr);
+  await qrPage.goto(`${SAFE}/qr.html`);
   await qrPage.bringToFront();
-  // Popup thật mở khi bấm icon; ở đây mở popup trong cửa sổ riêng và chỉ định cửa sổ cần chụp (?win=).
+  await sleep(500);
+  // Popup thật mở khi bấm icon; ở đây mở popup trong cửa sổ riêng và chỉ định cửa sổ cần quét (?win=).
   const winId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].windowId);
   const before = new Set(browser.targets());
   await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 360, height: 600 }), extId, winId);
@@ -443,15 +475,239 @@ await test("Popup: nút 'Quét mã QR trên màn hình' đọc được mã và 
     await pop.click("#scan-qr");
     const out = await waitFor(() => pop.$eval("#qr-result", (e) => {
       const t = e.textContent;
-      return /Lừa đảo|Đáng ngờ|An toàn|Không/.test(t) && !/Đang chụp/.test(t) ? t : null;
-    }), 30000);
-    if (!/secure-vietcombank-xacminh\.top/.test(out) || !/Lừa đảo|Đáng ngờ/.test(out)) {
-      throw new Error(`${out.slice(0, 80)} | console: ${logs.join(" / ").slice(0, 200)}`);
-    }
+      return /Tìm thấy|Không thấy|Không (quét|đọc)/.test(t) && !/đang kiểm tra|Đang/.test(t) ? t : null;
+    }), 45000);
+    const want = [/Tìm thấy 10 mã QR/, /poster-1/, /poster-6/, /secure-vietcombank-xacminh\.top/, /Lừa đảo|Đáng ngờ/, /VietQR/, /1234567890/,
+      /vnexpress\.net/, /google\.com/];
+    const miss = want.filter((r) => !r.test(out));
+    if (miss.length) throw new Error(`thiếu ${miss.join(" ")} | ${out.slice(0, 160)} | console: ${logs.join(" / ").slice(0, 200)}`);
+    // Mã lừa đảo phải đứng đầu danh sách.
+    const first = await pop.$eval(".qr-list .qr-box", (e) => e.textContent);
+    if (!/secure-vietcombank/.test(first)) throw new Error(`mã đầu tiên không phải mã lừa đảo: ${first.slice(0, 80)}`);
     return out.replace(/\s+/g, " ").slice(0, 90);
   } finally {
     await pop.close().catch(() => {});
     await qrPage.close();
+  }
+});
+
+await test("Rê chuột lên mã QR lừa đảo → tooltip cảnh báo", async () => {
+  const p = await browser.newPage();
+  await p.setViewport({ width: 900, height: 700 });
+  await p.goto(`${SAFE}/qr.html`);
+  await p.bringToFront();
+  await sleep(500);
+  const tipText = () => p.evaluate(() => document.getElementById("phishguard-qr-tip")?.shadowRoot?.querySelector(".tip")?.textContent ?? "");
+  try {
+    const box = await (await p.$("#bad")).boundingBox();
+    await p.mouse.move(box.x + 50, box.y + 50);
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    const t = await waitFor(async () => {
+      const s = await tipText();
+      return /Lừa đảo|Đáng ngờ/.test(s) ? s : null;
+    }, 30000);
+    if (!/secure-vietcombank-xacminh\.top/.test(t)) throw new Error(t.slice(0, 100));
+    // Rê sang mã VietQR → tooltip đổi sang mô tả chuyển khoản.
+    const pay = await (await p.$("#pay")).boundingBox();
+    await p.mouse.move(pay.x + pay.width / 2, pay.y + pay.height / 2, { steps: 5 });
+    const t2 = await waitFor(async () => {
+      const s = await tipText();
+      return /VietQR/.test(s) ? s : null;
+    }, 10000);
+    // Rời khỏi ảnh → tooltip tắt.
+    await p.mouse.move(850, 650, { steps: 3 });
+    await waitFor(async () => !(await tipText()), 3000);
+    return `${t.replace(/\s+/g, " ").slice(0, 50)} | ${t2.slice(0, 40)}`;
+  } finally {
+    await p.close();
+  }
+});
+
+await test("Rê chuột lên ảnh thường → không có tooltip", async () => {
+  const p = await browser.newPage();
+  await p.goto(`${SAFE}/clean.html`);
+  await p.bringToFront();
+  await p.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.id = "pic";
+    c.width = c.height = 200;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#4a90d9";
+    ctx.fillRect(0, 0, 200, 200);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(40, 40, 60, 60);
+    document.body.append(c);
+  });
+  const box = await (await p.$("#pic")).boundingBox();
+  await p.mouse.move(box.x + 100, box.y + 100, { steps: 4 });
+  await sleep(1500);
+  const has = await p.evaluate(() => !!document.getElementById("phishguard-qr-tip"));
+  await p.close();
+  if (has) throw new Error("hiện tooltip trên ảnh không phải mã QR");
+});
+
+// ---------- STK trong mã VietQR bị tố cáo ----------
+// Backend thật (Render) có thể chưa có /check-account → giả lập fetch trong service worker.
+async function fakeAccountApi(on) {
+  await worker.evaluate((enable) => {
+    if (!enable) {
+      if (globalThis.__realFetch) globalThis.fetch = globalThis.__realFetch;
+      return;
+    }
+    globalThis.__realFetch ??= globalThis.fetch;
+    globalThis.__accountReports = [];
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.endsWith("/check-account")) {
+        return new Response(JSON.stringify({ verdict: "phishing", bank_name: "Vietcombank", reporters: 4,
+          reasons: ["Số tài khoản 1234567890 (Vietcombank) nằm trong danh sách lừa đảo đã được quản trị viên xác nhận."] }),
+        { headers: { "Content-Type": "application/json" } });
+      }
+      if (u.endsWith("/report-account")) {
+        globalThis.__accountReports.push(JSON.parse(opts.body));
+        return new Response("{\"ok\":true}", { headers: { "Content-Type": "application/json" } });
+      }
+      return globalThis.__realFetch(url, opts);
+    };
+  }, on);
+}
+
+await test("VietQR: STK bị tố cáo → popup báo Lừa đảo, báo STK gửi đúng", async () => {
+  await fakeAccountApi(true);
+  const qrPage = await browser.newPage();
+  await qrPage.setViewport({ width: 900, height: 700 });
+  await qrPage.goto(`${SAFE}/qr.html`);
+  await qrPage.bringToFront();
+  await sleep(500);
+  const winId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].windowId);
+  const before = new Set(browser.targets());
+  await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 360, height: 600 }), extId, winId);
+  const pop = await (await browser.waitForTarget((t) => !before.has(t) && t.url().includes("popup.html"), { timeout: 10000 })).page();
+  try {
+    await pop.waitForSelector("#scan-qr");
+    await pop.click("#scan-qr");
+    const box = await waitFor(() => pop.evaluate(() => {
+      const b = [...document.querySelectorAll(".qr-box")].find((x) => /VietQR/.test(x.textContent));
+      return b && /STK bị tố cáo/.test(b.textContent) ? b.textContent : null;
+    }), 45000);
+    if (!/Lừa đảo/.test(box) || !/Vietcombank/.test(box)) throw new Error(box.slice(0, 120));
+    // Báo STK: bấm 2 lần mới gửi.
+    const clickReport = () => pop.evaluate(() => [...document.querySelectorAll(".qr-box a")].find((a) => /Báo STK|Bấm lần nữa/.test(a.textContent)).click());
+    await clickReport();
+    await sleep(300);
+    if ((await worker.evaluate(() => globalThis.__accountReports.length)) !== 0) throw new Error("gửi ngay lần bấm đầu");
+    await clickReport();
+    const sent = await waitFor(() => worker.evaluate(() => globalThis.__accountReports[0] ?? null), 5000);
+    if (sent.bank !== "970436" || sent.account !== "1234567890") throw new Error(JSON.stringify(sent));
+    return `${box.replace(/\s+/g, " ").slice(0, 60)} | gửi ${sent.bank}/${sent.account}`;
+  } finally {
+    await pop.close().catch(() => {});
+    await qrPage.close();
+    await fakeAccountApi(false);
+  }
+});
+
+await test("VietQR: rê chuột lên mã có STK bị tố cáo → tooltip đỏ", async () => {
+  await fakeAccountApi(true);
+  const p = await browser.newPage();
+  await p.setViewport({ width: 900, height: 700 });
+  await p.goto(`${SAFE}/qr.html?acc`); // link khác → không dùng lại kết quả nhớ của test trước
+  await p.bringToFront();
+  await sleep(500);
+  try {
+    const pay = await (await p.$("#pay")).boundingBox();
+    await p.mouse.move(pay.x + 10, pay.y + 10);
+    await p.mouse.move(pay.x + pay.width / 2, pay.y + pay.height / 2, { steps: 4 });
+    const t = await waitFor(async () => {
+      const s = await p.evaluate(() => document.getElementById("phishguard-qr-tip")?.shadowRoot?.querySelector(".tip")?.textContent ?? "");
+      return /STK bị tố cáo/.test(s) ? s : null;
+    }, 15000);
+    if (!/Đừng chuyển tiền/.test(t)) throw new Error(t.slice(0, 100));
+    return t.replace(/\s+/g, " ").slice(0, 70);
+  } finally {
+    await p.close();
+    await fakeAccountApi(false);
+  }
+});
+
+// ---------- Cảnh báo gõ mật khẩu vào trang lạ ----------
+// localhost đóng vai trang thật (người dùng tự thêm vào danh sách bảo vệ), 127.0.0.1 đóng vai trang giả.
+PAGES["/pwlogin.html"] = `<!doctype html><meta charset="utf-8"><title>Đăng nhập</title><body style="padding:260px 30px 30px">
+  <form id="f" onsubmit="window.sent = (window.sent || 0) + 1; return false">
+    <input id="user" value="ngoc"> <input id="pw" type="password"> <button id="go">Đăng nhập</button>
+  </form></body>`;
+const PW = "MatKhau#2026";
+const pwStore = (keys) => worker.evaluate((k) => chrome.storage.local.get(k), keys);
+const overlayText = (p) => p.evaluate(() => document.getElementById("phishguard-pw-alert")?.shadowRoot?.querySelector(".card")?.textContent ?? "");
+async function typePw(url, value) {
+  const p = await browser.newPage();
+  await p.goto(url);
+  await p.bringToFront();
+  await sleep(300);
+  await p.type("#pw", value, { delay: 15 });
+  await sleep(1200); // chờ băm + so (PBKDF2)
+  return p;
+}
+
+await test("Mật khẩu: đăng nhập trang được bảo vệ → nhớ mã băm (không lưu mật khẩu)", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ pwSites: ["localhost"], pwEntries: [], pwLens: [], pwAllow: [] }));
+  const p = await typePw(`${SAFE}/pwlogin.html`, PW);
+  await p.click("#go");
+  try {
+    const d = await waitFor(async () => {
+      const s = await pwStore(["pwEntries", "pwLens"]);
+      return s.pwEntries?.length ? s : null;
+    }, 8000);
+    const e = d.pwEntries[0];
+    if (e.label !== "localhost" || e.len !== PW.length) throw new Error(JSON.stringify(e));
+    if (JSON.stringify(d).includes(PW)) throw new Error("mật khẩu bị lưu nguyên văn!");
+    if (await overlayText(p)) throw new Error("cảnh báo ngay trên trang thật");
+    return `${e.label}, độ dài ${e.len}, băm ${e.hash.slice(0, 10)}…`;
+  } finally {
+    await p.close();
+  }
+});
+
+await test("Mật khẩu: gõ lại ở trang khác → cảnh báo, xóa ô, chặn gửi form", async () => {
+  const p = await typePw(`${BASE}/pwlogin.html`, PW);
+  try {
+    const t = await waitFor(() => overlayText(p), 8000);
+    if (!/trang lạ/.test(t) || !/localhost/.test(t)) throw new Error(t.slice(0, 100));
+    const value = await p.$eval("#pw", (e) => e.value);
+    if (value) throw new Error(`ô mật khẩu chưa bị xóa: ${value.length} ký tự`);
+    await p.evaluate(() => document.getElementById("f").requestSubmit());
+    const sent = await p.evaluate(() => window.sent ?? 0);
+    if (sent) throw new Error("form vẫn gửi được");
+    const { history } = await pwStore("history");
+    if (!history?.some((h) => h.kind === "password")) throw new Error("không ghi lịch sử");
+    return t.replace(/\s+/g, " ").slice(0, 70);
+  } finally {
+    await p.close();
+  }
+});
+
+await test("Mật khẩu: gõ mật khẩu khác (cùng độ dài) → không cảnh báo", async () => {
+  const p = await typePw(`${BASE}/pwlogin.html`, "KhacHan#2026");
+  const t = await overlayText(p);
+  await p.close();
+  if (t) throw new Error("cảnh báo nhầm");
+});
+
+await test("Mật khẩu: bấm 'Đây là trang của tôi' → không cảnh báo ở trang đó nữa", async () => {
+  const p = await typePw(`${BASE}/pwlogin.html`, PW);
+  try {
+    await waitFor(() => overlayText(p), 8000);
+    await p.evaluate(() => document.getElementById("phishguard-pw-alert").shadowRoot.querySelector("button.link").click());
+    await sleep(300);
+    await p.type("#pw", PW, { delay: 15 });
+    await sleep(1200);
+    if (await overlayText(p)) throw new Error("vẫn cảnh báo");
+    const { pwAllow } = await pwStore("pwAllow");
+    if (!pwAllow?.includes("127.0.0.1")) throw new Error(JSON.stringify(pwAllow));
+    return `bỏ qua: ${pwAllow.join(", ")}`;
+  } finally {
+    await p.close();
+    await worker.evaluate(() => chrome.storage.local.remove(["pwSites", "pwEntries", "pwLens", "pwAllow"]));
   }
 });
 
@@ -463,11 +719,13 @@ await test("Popup mở được, đủ các phần", async () => {
     adToggle: document.getElementById("ad-block")?.checked,
     gmailToggle: document.getElementById("gmail-scan")?.checked,
     qrBtn: !!document.getElementById("scan-qr"),
+    qrHover: document.getElementById("qr-hover")?.checked,
+    pwGuard: document.getElementById("pw-guard")?.checked,
     history: document.getElementById("history-count")?.textContent,
     adCount: document.getElementById("ad-count")?.textContent,
   }));
   await p.close();
-  if (!info.adToggle || !info.gmailToggle || !info.qrBtn) throw new Error(JSON.stringify(info));
+  if (!info.adToggle || !info.gmailToggle || !info.qrBtn || !info.qrHover || !info.pwGuard) throw new Error(JSON.stringify(info));
   return `lịch sử ${info.history} dòng; ${info.adCount}`;
 });
 

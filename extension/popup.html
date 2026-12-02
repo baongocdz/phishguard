@@ -16,8 +16,17 @@
     <p id="report-msg" class="url"></p>
 
     <hr />
-    <button id="scan-qr" class="btn primary">▦ Quét mã QR trên màn hình</button>
+    <button id="scan-qr" class="btn primary">▦ Quét mã QR trên trang</button>
     <div id="qr-result"></div>
+    <label class="toggle"><input type="checkbox" id="qr-hover" /> Rê chuột lên mã QR để xem nó dẫn tới đâu</label>
+    <p class="url">Khi bật, link trong mã QR bạn rê chuột lên được gửi tới máy chủ PhishGuard để kiểm tra.</p>
+
+    <hr />
+    <label class="toggle"><input type="checkbox" id="pw-guard" /> 🔑 Cảnh báo khi gõ mật khẩu vào trang lạ</label>
+    <p class="url">Khi bạn đăng nhập Google, Facebook, ngân hàng…, PhishGuard nhớ <b>mã băm</b> của mật khẩu ngay trên máy (không lưu mật khẩu, không gửi đi). Gõ lại mật khẩu đó ở trang khác → cảnh báo.</p>
+    <p class="url" id="pw-list"></p>
+    <p class="url" id="pw-hint"></p>
+    <button id="pw-add" class="btn hidden"></button>
 
     <hr />
     <label class="toggle"><input type="checkbox" id="ad-block" /> Chặn chuyển hướng sang trang quảng cáo</label>

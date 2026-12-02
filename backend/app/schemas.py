@@ -72,6 +72,22 @@ class PredictUrlResponse(BaseModel):
     used_in_analyze: bool       # False: /analyze bỏ qua học máy với tên miền này (chính chủ, phổ biến...)
 
 
+class AccountRequest(BaseModel):
+    """Số tài khoản đọc từ mã VietQR: mã BIN ngân hàng (6 số) + số tài khoản."""
+
+    bank: str = Field(pattern=r"^\d{6}$")
+    account: str = Field(min_length=4, max_length=19, pattern=r"^[0-9A-Za-z]+$")
+    note: str = Field(default="", max_length=500)  # chỉ dùng khi báo cáo
+
+
+class AccountCheckResponse(BaseModel):
+    # "unknown": chưa đủ người báo — KHÔNG gọi là "an toàn" (STK lừa đảo mới tinh cũng chưa ai báo).
+    verdict: Literal["unknown", "suspicious", "phishing"]
+    bank_name: str
+    reporters: int
+    reasons: list[str]
+
+
 class ReportRequest(BaseModel):
     """Người dùng báo kết quả sai: trang thật bị chặn nhầm, hoặc trang lừa đảo bị bỏ sót."""
 

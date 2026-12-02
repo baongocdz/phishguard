@@ -11,6 +11,8 @@ const options = {
     gmail: "src/gmail.ts",
     blocked: "src/blocked.ts",
     clicktrack: "src/clicktrack.ts",
+    qrhover: "src/qrhover.ts",
+    pwguard: "src/pwguard.ts",
   },
   bundle: true,
   format: "iife",

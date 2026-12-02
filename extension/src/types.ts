@@ -36,7 +36,7 @@ export interface HistoryItem {
   url: string;
   verdict: Verdict;
   score: number;
-  kind: "page" | "qr" | "email";
+  kind: "page" | "qr" | "email" | "password";
   at: number;
 }
 
@@ -56,6 +56,14 @@ export interface EmailResult {
   result: AnalysisResult;
 }
 
+/** Số tài khoản trong mã VietQR có bị báo lừa đảo không ("unknown": chưa đủ người báo, KHÔNG phải "an toàn"). */
+export interface AccountCheck {
+  verdict: "unknown" | "suspicious" | "phishing";
+  bank_name: string;
+  reporters: number;
+  reasons: string[];
+}
+
 export interface ReportInfo {
   url: string;
   hostname: string;
@@ -69,6 +77,13 @@ export type ExtMessage =
   | { type: "GET_RESULT"; tabId: number }
   | { type: "ANALYZE_EMAIL"; payload: EmailInfo; pageUrl?: string }
   | { type: "ANALYZE_URL"; url: string; kind: "qr" | "manual" }
+  | { type: "PW_SAVE"; password: string } // đăng nhập ở trang được bảo vệ → nhớ mã băm
+  | { type: "PW_CHECK"; password: string } // trả về tên trang có mật khẩu trùng, hoặc null
+  | { type: "PW_ALLOW" } // "đây là trang của tôi"
+  | { type: "PW_LEAVE" }
+  | { type: "CHECK_ACCOUNT"; bank: string; account: string } // trả về AccountCheck | null
+  | { type: "REPORT_ACCOUNT"; bank: string; account: string; note: string } // trả về boolean
+  | { type: "QR_DECODE"; src?: string; dataUrl?: string } // trả về string[]: nội dung các mã QR trong ảnh
   | { type: "REPORT"; payload: ReportInfo }
   | { type: "AD_ALLOW"; url: string; always: boolean }
   | { type: "CLICK"; click: ClickInfo }

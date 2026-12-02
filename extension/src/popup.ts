@@ -1,6 +1,8 @@
-import jsQR from "jsqr";
 import { API_BASE } from "./config";
-import type { AnalysisResult, EmailResult, ExtMessage, HistoryItem } from "./types";
+import { baseDomain, protectedGroup, type PwEntry } from "./pwguard-bg";
+import { loadImage, scanImage } from "./qr";
+import { describeQrText, parseVietQr, qrUrl, type VietQr } from "./qrtext";
+import type { AccountCheck, AnalysisResult, EmailResult, ExtMessage, HistoryItem } from "./types";
 
 const LABEL = { safe: "An toàn", suspicious: "Đáng ngờ", phishing: "Lừa đảo" } as const;
 const SOURCE: Record<string, string> = {
@@ -142,76 +144,341 @@ async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
   });
 }
 
-// ---------- Quét mã QR đang hiện trên màn hình (quishing) ----------
-function findQr(img: ImageBitmap): string | null {
-  const canvas = new OffscreenCanvas(img.width, img.height);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0);
-  // Thử cả màn hình trước, rồi từng góc phần tư (giúp khi có nhiều mã/ảnh nhỏ).
-  const w = img.width, h = img.height;
-  const regions: [number, number, number, number][] = [
-    [0, 0, w, h], [0, 0, w / 2, h / 2], [w / 2, 0, w / 2, h / 2],
-    [0, h / 2, w / 2, h / 2], [w / 2, h / 2, w / 2, h / 2], [w / 4, h / 4, w / 2, h / 2],
-  ];
-  for (const [x, y, rw, rh] of regions) {
-    const data = ctx.getImageData(Math.round(x), Math.round(y), Math.round(rw), Math.round(rh));
-    const code = jsQR(data.data, data.width, data.height, { inversionAttempts: "attemptBoth" });
-    if (code?.data) return code.data;
+// ---------- Quét mã QR trên trang (quishing) ----------
+// Hai nguồn, gộp lại theo nội dung mã:
+//  1) Ảnh / canvas / SVG / ảnh nền trong trang (mọi khung, cả phần chưa cuộn tới): đọc ảnh gốc, nét hơn ảnh chụp.
+//  2) Ảnh chụp phần đang thấy: bắt được mã mà (1) không đọc được (video, canvas khác tên miền...).
+interface Rect { left: number; top: number; width: number; height: number }
+interface Candidate { id: string; src?: string; dataUrl?: string }
+interface FrameScan { vw: number; list: Candidate[] }
+interface FoundQr { text: string; order: number; frameId?: number; ref?: string; rect?: Rect }
+
+/** Chạy TRONG trang (mọi khung): liệt kê ảnh có thể là mã QR, gắn mã số để sau này chỉ lại trên trang. */
+function collectQrCandidates(): FrameScan {
+  const MIN = 32, MAX_CANDIDATES = 120;
+  const out: (Candidate & { score: number })[] = [];
+  const seen = new Set<string>();
+  let n = 0;
+  const mark = (el: Element) => {
+    let id = el.getAttribute("data-phishguard-qr");
+    if (!id) {
+      id = `${Date.now().toString(36)}-${n++}`;
+      el.setAttribute("data-phishguard-qr", id);
+    }
+    return id;
+  };
+  const sizeScore = (w: number, h: number) => (w < MIN || h < MIN ? -1 : Math.abs(Math.log(w / h)));
+  const push = (el: Element, w: number, h: number, c: { src?: string; dataUrl?: string }) => {
+    const key = c.src ?? c.dataUrl ?? "";
+    const score = sizeScore(w, h);
+    if (!key || score < 0 || seen.has(key)) return;
+    seen.add(key);
+    out.push({ id: mark(el), ...c, score });
+  };
+  const abs = (u: string) => { try { return new URL(u, location.href).href; } catch { return ""; } };
+  const pageCanvas = (draw: (ctx: CanvasRenderingContext2D) => void, w: number, h: number) => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      draw(c.getContext("2d")!);
+      return c.toDataURL("image/png");
+    } catch {
+      return ""; // canvas bị "bẩn" do ảnh khác tên miền
+    }
+  };
+
+  for (const img of Array.from(document.images)) {
+    const r = img.getBoundingClientRect();
+    // Ảnh tải lười (lazy): link thật nằm ở data-src... khi chưa cuộn tới.
+    const lazy = img.getAttribute("data-src") ?? img.getAttribute("data-lazy-src") ?? img.getAttribute("data-original");
+    let src = img.currentSrc || img.src;
+    if (lazy && (!src || /^data:image\/(gif|svg)|blank|placeholder/i.test(src) || !img.naturalWidth)) src = abs(lazy);
+    if (!src) continue;
+    const w = r.width || img.naturalWidth, h = r.height || img.naturalHeight;
+    if (src.startsWith("blob:")) { // link blob chỉ trang này mở được
+      const dataUrl = img.naturalWidth ? pageCanvas((ctx) => ctx.drawImage(img, 0, 0), img.naturalWidth, img.naturalHeight) : "";
+      if (dataUrl) push(img, w, h, { dataUrl });
+    } else if (/^(https?|data):/i.test(src)) {
+      push(img, w, h, src.startsWith("data:") ? { dataUrl: src } : { src });
+    }
   }
-  return null;
+  for (const c of Array.from(document.querySelectorAll("canvas"))) {
+    const r = c.getBoundingClientRect();
+    if (r.width < MIN || r.height < MIN) continue;
+    const dataUrl = pageCanvas((ctx) => ctx.drawImage(c, 0, 0), c.width, c.height);
+    if (dataUrl) push(c, r.width, r.height, { dataUrl });
+  }
+  for (const svg of Array.from(document.querySelectorAll("svg"))) {
+    const r = svg.getBoundingClientRect();
+    if (r.width < MIN || r.height < MIN || svg.parentElement?.closest("svg")) continue;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(Math.round(r.width)));
+    clone.setAttribute("height", String(Math.round(r.height)));
+    const xml = new XMLSerializer().serializeToString(clone);
+    if (xml.length > 2_000_000) continue;
+    push(svg, r.width, r.height, { dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}` });
+  }
+  const all = document.body?.querySelectorAll("*") ?? [];
+  for (let i = 0; i < Math.min(all.length, 8000); i++) {
+    const el = all[i];
+    const bg = getComputedStyle(el).backgroundImage;
+    if (!bg || bg === "none") continue;
+    const m = /url\(["']?([^"')]+)["']?\)/.exec(bg);
+    if (!m) continue;
+    const src = abs(m[1]);
+    const r = el.getBoundingClientRect();
+    if (/^(https?|data):/i.test(src)) push(el, r.width, r.height, src.startsWith("data:") ? { dataUrl: src } : { src });
+  }
+  // Gần vuông trước (mã QR luôn vuông), rồi tới các ảnh khác (áp phích có mã QR in bên trong).
+  out.sort((a, b) => a.score - b.score);
+  return { vw: innerWidth, list: out.slice(0, MAX_CANDIDATES).map(({ score: _s, ...c }) => c) };
+}
+
+/** Chạy TRONG trang: cuộn tới mã QR và nháy khung quanh nó. */
+function flashQr(id: string | null, rect: Rect | null): void {
+  const el = id ? document.querySelector(`[data-phishguard-qr="${CSS.escape(id)}"]`) : null;
+  let r: Rect | null = rect;
+  if (el) {
+    el.scrollIntoView({ block: "center", inline: "center" });
+    r = el.getBoundingClientRect();
+  }
+  if (!r) return;
+  const box = document.createElement("div");
+  box.style.cssText = `position:fixed;left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px;`
+    + "border:4px solid #2453d6;border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.3);z-index:2147483647;"
+    + "pointer-events:none;transition:opacity .4s";
+  document.documentElement.append(box);
+  setTimeout(() => {
+    box.style.opacity = "0";
+    setTimeout(() => box.remove(), 450);
+  }, 1800);
+}
+
+async function pool<T>(items: T[], size: number, fn: (item: T, i: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      await fn(items[i], i);
+    }
+  }));
+}
+
+async function scanPageImages(tabId: number): Promise<{ found: FoundQr[]; vw: number; checked: number }> {
+  let frames: chrome.scripting.InjectionResult<FrameScan>[] = [];
+  try {
+    frames = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: collectQrCandidates });
+  } catch (e) {
+    console.warn("PhishGuard: không đọc được ảnh trong trang", e);
+  }
+  const jobs = frames.flatMap((f) => (f.result?.list ?? []).map((c) => ({ ...c, frameId: f.frameId })));
+  const found: FoundQr[] = [];
+  await pool(jobs, 4, async (c, i) => {
+    const img = await loadImage(c.dataUrl ?? c.src!, "include");
+    if (!img) return;
+    try {
+      for (const h of scanImage(img.source, img.width, img.height, 20, 2000)) {
+        found.push({ text: h.text, order: i, frameId: c.frameId, ref: c.id });
+      }
+    } finally {
+      img.close();
+    }
+  });
+  const vw = frames.find((f) => f.frameId === 0)?.result?.vw ?? 0;
+  return { found, vw, checked: jobs.length };
+}
+
+function scanScreenshot(img: ImageBitmap, vw: number): FoundQr[] {
+  const ratio = vw ? img.width / vw : devicePixelRatio || 1;
+  return scanImage(img, img.width, img.height, 20).map((h, i) => ({
+    text: h.text,
+    order: 10_000 + i,
+    rect: { left: h.box.left / ratio, top: h.box.top / ratio, width: h.box.width / ratio, height: h.box.height / ratio },
+  }));
+}
+
+const QR_RANK: Record<string, number> = { phishing: 0, suspicious: 1, error: 2, other: 3, pending: 4, safe: 5 };
+
+/** Mã VietQR: tra số tài khoản trong danh sách bị tố cáo + nút báo STK lừa đảo. */
+async function checkVietQr(vq: VietQr, box: HTMLElement, chip: HTMLElement): Promise<string> {
+  const r: AccountCheck | null = await chrome.runtime
+    .sendMessage({ type: "CHECK_ACCOUNT", bank: vq.bank, account: vq.account } satisfies ExtMessage)
+    .catch(() => null);
+  if (!r) {
+    chip.className = "chip none";
+    chip.textContent = "Mã chuyển khoản · không tra được STK";
+  } else {
+    chip.className = `chip ${r.verdict === "unknown" ? "none" : r.verdict}`;
+    chip.textContent = r.verdict === "unknown" ? `Chuyển khoản · STK chưa bị báo` : `${LABEL[r.verdict]} · STK bị tố cáo`;
+    if (r.verdict !== "unknown") box.className = `qr-box ${r.verdict}`;
+    const list = document.createElement("ul");
+    renderReasons(list, [`Ngân hàng: ${r.bank_name}.`, ...r.reasons]);
+    box.append(list);
+  }
+  // Báo STK lừa đảo: bấm 2 lần để tránh bấm nhầm (báo sai làm hại người bán thật).
+  const report = document.createElement("a");
+  report.href = "#";
+  report.className = "qr-locate";
+  report.textContent = "🚩 Báo STK này lừa đảo";
+  let armed = false;
+  report.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!armed) {
+      armed = true;
+      report.textContent = "Bấm lần nữa nếu bạn chắc chắn (đã bị lừa / thấy bằng chứng)";
+      return;
+    }
+    report.style.pointerEvents = "none";
+    const ok: boolean = await chrome.runtime
+      .sendMessage({ type: "REPORT_ACCOUNT", bank: vq.bank, account: vq.account, note: "extension" } satisfies ExtMessage)
+      .catch(() => false);
+    report.textContent = ok ? "Đã gửi, cảm ơn bạn!" : "Gửi thất bại, thử lại sau.";
+  });
+  box.append(report);
+  return r?.verdict === "phishing" || r?.verdict === "suspicious" ? r.verdict : "other";
+}
+
+function renderQrItem(f: FoundQr, tabId: number): { el: HTMLElement; done: Promise<string> } {
+  const box = document.createElement("div");
+  box.className = "qr-box";
+  const head = document.createElement("div");
+  head.className = "qr-head";
+  const chip = document.createElement("span");
+  chip.className = "chip none";
+  const locate = document.createElement("a");
+  locate.href = "#";
+  locate.className = "qr-locate";
+  locate.textContent = "📍 Chỉ trên trang";
+  locate.addEventListener("click", (e) => {
+    e.preventDefault();
+    void chrome.scripting.executeScript({
+      target: f.frameId !== undefined ? { tabId, frameIds: [f.frameId] } : { tabId },
+      func: flashQr,
+      args: [f.ref ?? null, f.rect ?? null],
+    }).catch(() => {});
+  });
+  head.append(chip, locate);
+  const content = document.createElement("div");
+  content.className = "url";
+  box.append(head, content);
+
+  const url = qrUrl(f.text);
+  if (!url) {
+    chip.textContent = "Không phải link web";
+    content.textContent = f.text.length > 160 ? `${f.text.slice(0, 160)}…` : f.text;
+    const note = document.createElement("div");
+    note.className = "qr-note";
+    note.textContent = describeQrText(f.text);
+    box.append(note);
+    const vq = parseVietQr(f.text);
+    if (!vq?.bank || !vq.account) return { el: box, done: Promise.resolve("other") };
+    chip.textContent = "Đang tra số tài khoản…";
+    return { el: box, done: checkVietQr(vq, box, chip) };
+  }
+  content.textContent = url;
+  chip.textContent = "Đang kiểm tra…";
+  const done = (chrome.runtime.sendMessage({ type: "ANALYZE_URL", url, kind: "qr" } satisfies ExtMessage) as Promise<AnalysisResult | null>)
+    .catch(() => null)
+    .then((r) => {
+      if (!r) {
+        chip.textContent = "Không kiểm tra được";
+        return "error";
+      }
+      box.className = `qr-box ${r.verdict}`;
+      chip.className = `chip ${r.verdict}`;
+      chip.textContent = `${LABEL[r.verdict]} · điểm ${r.score}`;
+      if (r.verdict !== "safe") {
+        const list = document.createElement("ul");
+        renderReasons(list, r.reasons);
+        box.append(list);
+      }
+      return r.verdict;
+    });
+  return { el: box, done };
 }
 
 async function scanQr(): Promise<void> {
   const btn = $("scan-qr") as HTMLButtonElement;
   const out = $("qr-result");
   btn.disabled = true;
-  out.textContent = "Đang chụp và đọc màn hình…";
+  out.textContent = "Đang tìm mã QR trên trang…";
   try {
-    // ?win=<id>: chỉ dùng trong test tự động (popup mở ở cửa sổ riêng, chụp cửa sổ có mã QR).
+    // ?win=<id>: chỉ dùng trong test tự động (popup mở ở cửa sổ riêng, quét tab của cửa sổ đó).
     const win = Number(new URLSearchParams(location.search).get("win"));
-    const dataUrl = win
-      ? await chrome.tabs.captureVisibleTab(win, { format: "png" })
-      : await chrome.tabs.captureVisibleTab({ format: "png" });
-    const img = await createImageBitmap(await (await fetch(dataUrl)).blob());
-    const text = findQr(img);
-    if (!text) {
-      out.textContent = "Không thấy mã QR nào trên màn hình. Cuộn để mã QR hiện rõ rồi thử lại.";
+    const [tab] = await chrome.tabs.query(win ? { active: true, windowId: win } : { active: true, currentWindow: true });
+    if (!tab?.id) throw new Error("không có tab");
+    // Chụp trước (trang có thể đổi khi đang đọc ảnh), đọc sau.
+    const shot = await (win ? chrome.tabs.captureVisibleTab(win, { format: "png" }) : chrome.tabs.captureVisibleTab({ format: "png" }))
+      .then(async (dataUrl) => createImageBitmap(await (await fetch(dataUrl)).blob()))
+      .catch((e) => {
+        console.warn("PhishGuard: không chụp được màn hình", e);
+        return null;
+      });
+    const dom = await scanPageImages(tab.id);
+    if (!shot && !dom.checked) {
+      out.textContent = "Không đọc được tab này (trang hệ thống của Chrome / cửa hàng tiện ích không cho phép).";
       return;
     }
-    const box = document.createElement("div");
-    box.className = "qr-box";
-    const content = document.createElement("div");
-    content.className = "url";
-    content.textContent = `Nội dung mã QR: ${text}`;
-    box.append(content);
-    out.replaceChildren(box);
+    out.textContent = "Đang đọc ảnh chụp màn hình…";
+    const fromShot = shot ? scanScreenshot(shot, dom.vw) : [];
+    shot?.close();
 
-    if (!/^https?:\/\//i.test(text)) {
-      const note = document.createElement("div");
-      note.textContent = "Mã QR không chứa link web. Cẩn thận nếu nó yêu cầu chuyển tiền hoặc kết nối Wi-Fi lạ.";
-      box.append(note);
+    // Gộp theo nội dung: cùng một mã thì ưu tiên bản tìm thấy trong trang (chỉ lại được kể cả khi đã cuộn đi).
+    const byText = new Map<string, FoundQr>();
+    for (const f of [...dom.found.sort((a, b) => a.order - b.order), ...fromShot]) {
+      const prev = byText.get(f.text);
+      if (!prev) byText.set(f.text, f);
+      else if (!prev.rect && f.rect) prev.rect = f.rect;
+    }
+    const found = [...byText.values()];
+    if (!found.length) {
+      out.textContent = `Không thấy mã QR nào (đã xem ${dom.checked} ảnh trong trang và phần đang hiện trên màn hình). `
+        + "Nếu mã quá nhỏ, bị mờ hoặc nằm trong video, hãy phóng to trang (Ctrl +) hoặc dừng video ở khung có mã rồi thử lại.";
       return;
     }
-    const r: AnalysisResult | null = await chrome.runtime.sendMessage(
-      { type: "ANALYZE_URL", url: text, kind: "qr" } satisfies ExtMessage,
-    );
-    if (!r) {
-      box.append("Không phân tích được link này.");
-      return;
-    }
-    box.className = `qr-box ${r.verdict}`;
-    const chip = document.createElement("span");
-    chip.className = `chip ${r.verdict}`;
-    chip.textContent = `${LABEL[r.verdict]} · điểm ${r.score}`;
-    const list = document.createElement("ul");
-    renderReasons(list, r.reasons);
-    box.append(chip, list);
+
+    const summary = document.createElement("p");
+    summary.className = "qr-summary";
+    const list = document.createElement("div");
+    list.className = "qr-list";
+    out.replaceChildren(summary, list);
+    const items = found.map((f) => ({ ...renderQrItem(f, tab.id!), verdict: "pending" }));
+    list.append(...items.map((i) => i.el));
+    const updateSummary = () => {
+      const count = (v: string) => items.filter((i) => i.verdict === v).length;
+      const parts = [
+        count("phishing") && `${count("phishing")} lừa đảo`,
+        count("suspicious") && `${count("suspicious")} đáng ngờ`,
+        count("safe") && `${count("safe")} an toàn`,
+        count("other") && `${count("other")} không phải link`,
+        count("pending") && `${count("pending")} đang kiểm tra`,
+      ].filter(Boolean);
+      summary.textContent = `Tìm thấy ${found.length} mã QR: ${parts.join(", ")}.`;
+      // Mã nguy hiểm lên đầu.
+      const sorted = [...items].sort((a, b) => QR_RANK[a.verdict] - QR_RANK[b.verdict]);
+      list.append(...sorted.map((i) => i.el));
+    };
+    updateSummary();
+    await Promise.all(items.map((i) => i.done.then((v) => {
+      i.verdict = v;
+      updateSummary();
+    })));
   } catch (e) {
-    console.warn("PhishGuard: không chụp được màn hình", e);
-    out.textContent = "Không chụp được màn hình của tab này (trang hệ thống của Chrome không cho phép).";
+    console.warn("PhishGuard: quét QR lỗi", e);
+    out.textContent = "Không quét được tab này (trang hệ thống của Chrome không cho phép).";
   } finally {
     btn.disabled = false;
   }
+}
+
+// ---------- Bật/tắt xem mã QR khi rê chuột ----------
+async function setupQrHoverToggle(): Promise<void> {
+  const box = $("qr-hover") as HTMLInputElement;
+  const { qrHover } = await chrome.storage.local.get("qrHover");
+  box.checked = qrHover !== false;
+  box.addEventListener("change", () => void chrome.storage.local.set({ qrHover: box.checked }));
 }
 
 // ---------- Bật/tắt phân tích Gmail ----------
@@ -241,6 +508,69 @@ async function setupAdToggle(): Promise<void> {
   box.addEventListener("change", () => void chrome.storage.local.set({ adBlock: box.checked }));
 }
 
+// ---------- Cảnh báo gõ mật khẩu vào trang lạ ----------
+async function setupPwGuard(tab: chrome.tabs.Tab | undefined): Promise<void> {
+  const box = $("pw-guard") as HTMLInputElement;
+  const d = await chrome.storage.local.get(["pwGuard", "pwEntries", "pwSites", "pwAllow"]);
+  box.checked = d.pwGuard !== false;
+  box.addEventListener("change", () => void chrome.storage.local.set({ pwGuard: box.checked }));
+  const entries: PwEntry[] = Array.isArray(d.pwEntries) ? d.pwEntries : [];
+  const sites: string[] = Array.isArray(d.pwSites) ? d.pwSites : [];
+  const allow: string[] = Array.isArray(d.pwAllow) ? d.pwAllow : [];
+
+  const list = $("pw-list");
+  const clear = (label: string, keys: Record<string, unknown>) => {
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = label;
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      void chrome.storage.local.set(keys).then(() => location.reload());
+    });
+    return a;
+  };
+  list.replaceChildren(entries.length
+    ? `Đang bảo vệ mật khẩu: ${entries.map((e) => e.label).join(", ")}. `
+    : "Chưa nhớ mật khẩu nào: đăng nhập một trang ngân hàng / Google / Facebook… để bắt đầu. ");
+  if (entries.length) list.append(clear("Quên hết", { pwEntries: [], pwLens: [] }));
+  if (allow.length) {
+    list.append(document.createElement("br"), `Không cảnh báo ở: ${allow.join(", ")}. `, clear("Xóa", { pwAllow: [] }));
+  }
+
+  // Trang đang mở chưa được bảo vệ (vd ví điện tử, trang trường) → cho tự thêm.
+  let host = "";
+  try {
+    const u = new URL(tab?.url ?? "");
+    if (/^https?:$/.test(u.protocol)) host = u.hostname;
+  } catch { /* trang hệ thống */ }
+  if (!host) return;
+  const btn = $("pw-add") as HTMLButtonElement;
+  const mine = protectedGroup(host, sites);
+  if (mine) {
+    if (!entries.some((e) => e.label === mine.label)) {
+      $("pw-hint").textContent = `Trang này (${mine.label}) được bảo vệ: đăng nhập một lần để PhishGuard ghi nhớ.`;
+    }
+    if (sites.includes(mine.label)) {
+      btn.textContent = `Bỏ bảo vệ mật khẩu của ${mine.label}`;
+      btn.classList.remove("hidden");
+      btn.addEventListener("click", () => void chrome.storage.local.set({
+        pwSites: sites.filter((s) => s !== mine.label),
+        pwEntries: entries.filter((e) => e.label !== mine.label),
+        pwLens: [...new Set(entries.filter((e) => e.label !== mine.label).map((e) => e.len))],
+      }).then(() => location.reload()));
+    }
+    return;
+  }
+  const base = baseDomain(host);
+  btn.textContent = `🔑 Bảo vệ mật khẩu của trang này (${base})`;
+  btn.classList.remove("hidden");
+  btn.addEventListener("click", async () => {
+    await chrome.storage.local.set({ pwSites: [...sites, base] });
+    btn.classList.add("hidden");
+    $("pw-hint").textContent = `Đã thêm ${base}. Đăng nhập lại trang này một lần để PhishGuard ghi nhớ mật khẩu.`;
+  });
+}
+
 // ---------- Lịch sử cảnh báo (chỉ trên máy) ----------
 async function setupHistory(): Promise<void> {
   const { history } = await chrome.storage.local.get("history");
@@ -254,7 +584,7 @@ async function setupHistory(): Promise<void> {
     let host = h.url;
     try { host = new URL(h.url).hostname; } catch { /* giữ nguyên */ }
     const text = document.createElement("span");
-    text.textContent = `${h.kind === "qr" ? "▦ " : h.kind === "email" ? "✉ " : ""}${host}`;
+    text.textContent = `${h.kind === "qr" ? "▦ " : h.kind === "email" ? "✉ " : h.kind === "password" ? "🔑 " : ""}${host}`;
     text.title = h.url;
     const time = document.createElement("small");
     time.textContent = new Date(h.at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -273,7 +603,7 @@ async function main(): Promise<void> {
   ($("open-dash") as HTMLAnchorElement).href = `${API_BASE}/dashboard`;
   $("scan-qr").addEventListener("click", () => void scanQr());
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  await Promise.all([showTabResult(tab), setupGmailToggle(), setupAdToggle(), setupHistory()]);
+  await Promise.all([showTabResult(tab), setupGmailToggle(), setupQrHoverToggle(), setupAdToggle(), setupHistory(), setupPwGuard(tab)]);
 }
 
 if (document.readyState === "loading") {

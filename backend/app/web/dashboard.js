@@ -140,6 +140,40 @@ async function loadReports() {
   }), "Chưa có báo cáo nào.");
 }
 
+async function loadAccounts() {
+  const data = await api("/admin/accounts");
+  const confirmed = new Set(data.confirmed.map((c) => `${c.bank}:${c.account}`));
+  const path = (a) => `${a.bank}/${encodeURIComponent(a.account)}`;
+  table("accounts", ["STK", "Ngân hàng", "Số người báo", "Lần báo gần nhất", "Ghi chú", "Xử lý"], data.reported.map((a) => {
+    const actions = el("div", { class: "row", style: "margin:0" });
+    if (!confirmed.has(`${a.bank}:${a.account}`)) {
+      const ok = el("button", { class: "ghost" }, "⛔ Xác nhận lừa đảo");
+      ok.addEventListener("click", async () => {
+        await api("/admin/accounts", { method: "POST", body: JSON.stringify({ bank: a.bank, account: a.account }) });
+        loadAccounts();
+      });
+      actions.append(ok);
+    }
+    const dismiss = el("button", { class: "ghost" }, "Bỏ qua");
+    dismiss.addEventListener("click", async () => {
+      if (!confirm(`Xóa hết báo cáo của STK ${a.account}?`)) return;
+      await api(`/admin/account-reports/${path(a)}`, { method: "DELETE" });
+      loadAccounts();
+    });
+    actions.append(dismiss);
+    return [el("span", { class: "mono" }, a.account), a.bank_name, `${a.reporters} người (${a.reports} lần)`, fmtTime(a.last_at), a.notes.join(" · "), actions];
+  }), "Chưa có ai báo số tài khoản nào.");
+  table("scam-accounts", ["STK", "Ngân hàng", "Xác nhận lúc", ""], data.confirmed.map((a) => {
+    const del = el("button", { class: "icon-btn", title: "Gỡ khỏi danh sách lừa đảo" }, "✕");
+    del.addEventListener("click", async () => {
+      if (!confirm(`Gỡ STK ${a.account} khỏi danh sách lừa đảo?`)) return;
+      await api(`/admin/accounts/${path(a)}`, { method: "DELETE" });
+      loadAccounts();
+    });
+    return [el("span", { class: "mono" }, a.account), a.bank_name, fmtTime(a.added_at), del];
+  }), "Chưa có STK nào được xác nhận.");
+}
+
 const LIST_SOURCE = { seed: "mẫu", sample: "mẫu", admin: "quản trị", openphish: "OpenPhish" };
 
 // Tìm trên server (danh sách đen có thể có hàng nghìn mục từ OpenPhish).
@@ -213,7 +247,7 @@ async function loadAll() {
     await loadStats();
     $("login").classList.add("hidden");
     $("app").classList.remove("hidden");
-    await Promise.all([loadEvents(), loadReports(), loadLists()]);
+    await Promise.all([loadEvents(), loadReports(), loadAccounts(), loadLists()]);
   } catch (e) {
     if (e.message !== "401") showLogin("Không tải được dữ liệu: " + e.message);
   }
