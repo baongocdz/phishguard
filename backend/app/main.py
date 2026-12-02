@@ -8,11 +8,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 
-from . import admin, gemini_client, service, threatfeeds
+from . import accounts, admin, gemini_client, service, threatfeeds
 from .config import settings
 from .deps import get_db
 from .rate_limit import client_ip, limit_by_ip
-from .schemas import AnalyzeRequest, AnalyzeResponse, EmailRequest, ReportRequest
+from .schemas import AccountCheckResponse, AccountRequest, AnalyzeRequest, AnalyzeResponse, EmailRequest, ReportRequest
 
 WEB_DIR = Path(__file__).parent / "web"
 EVAL_DIR = Path(__file__).parent.parent / "eval" / "results"
@@ -32,6 +32,8 @@ async def lifespan(app: FastAPI):
     # Lịch sử kiểm tra cho dashboard, tự xóa sau 90 ngày.
     await db["events"].create_index([("at", DESCENDING)], expireAfterSeconds=90 * 24 * 3600)
     await db["reports"].create_index([("at", DESCENDING)])
+    await db["account_reports"].create_index([("bank", ASCENDING), ("account", ASCENDING), ("at", DESCENDING)])
+    await db["scam_accounts"].create_index([("bank", ASCENDING), ("account", ASCENDING)], unique=True)
     app.state.db = db
     # Cập nhật danh sách đen từ OpenPhish ở nền (không chặn khởi động).
     feed_task = asyncio.create_task(threatfeeds.sync_if_stale(db))
@@ -93,6 +95,18 @@ async def analyze_email(req: EmailRequest, db=Depends(get_db)):
 @app.post("/report", dependencies=[Depends(limit_by_ip)])
 async def report(req: ReportRequest, request: Request, db=Depends(get_db)):
     await service.save_report(db, req, client_ip(request))
+    return {"ok": True}
+
+
+@app.post("/check-account", response_model=AccountCheckResponse, dependencies=[Depends(limit_by_ip)])
+async def check_account(req: AccountRequest, db=Depends(get_db)):
+    """Số tài khoản trong mã VietQR có bị cộng đồng / quản trị viên báo lừa đảo không."""
+    return await accounts.check_account(db, req)
+
+
+@app.post("/report-account", dependencies=[Depends(limit_by_ip)])
+async def report_account(req: AccountRequest, request: Request, db=Depends(get_db)):
+    await accounts.save_account_report(db, req, client_ip(request))
     return {"ok": True}
 
 

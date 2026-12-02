@@ -197,9 +197,79 @@ async function decodeQr(file) {
   return jsQR(data.data, data.width, data.height, { inversionAttempts: "attemptBoth" });
 }
 
+// ---------- Mã chuyển khoản VietQR (giống extension/src/qrtext.ts) ----------
+function tlv(s) {
+  const m = new Map();
+  for (let i = 0; i + 4 <= s.length;) {
+    const len = Number(s.slice(i + 2, i + 4));
+    if (!Number.isInteger(len)) break;
+    m.set(s.slice(i, i + 2), s.slice(i + 4, i + 4 + len));
+    i += 4 + len;
+  }
+  return m;
+}
+
+function parseVietQr(text) {
+  const t = text.trim();
+  if (!/^000201/.test(t)) return null;
+  const top = tlv(t);
+  const acc = tlv(tlv(top.get("38") || "").get("01") || "");
+  const bank = acc.get("00") || "", account = acc.get("01") || "";
+  return {
+    bank: /^\d{6}$/.test(bank) ? bank : "",
+    account: /^[0-9A-Za-z]{4,19}$/.test(account) ? account : "",
+    name: top.get("59") || "",
+    amount: Number(top.get("54")) || 0,
+  };
+}
+
+const ACCOUNT_LABEL = { phishing: "STK lừa đảo", suspicious: "STK bị nhiều người tố cáo", unknown: "Mã chuyển khoản (VietQR)" };
+
+async function handleVietQr(vq, text) {
+  const info = [];
+  if (vq.account) info.push(targetLine("Số tài khoản", vq.account));
+  if (vq.name) info.push(targetLine("Người nhận", vq.name));
+  if (vq.amount) info.push(targetLine("Số tiền", `${vq.amount.toLocaleString("vi-VN")}đ`));
+  if (!vq.bank || !vq.account) {
+    showBox("result suspicious", resultHead("suspicious", null, ACCOUNT_LABEL.unknown,
+      "Trước khi chuyển, xem kỹ tên người nhận hiện trong app ngân hàng."), ...info, targetLine("Nội dung", text));
+    return;
+  }
+  showLoading("Đã đọc mã chuyển khoản, đang tra số tài khoản…");
+  const r = await post("/check-account", { bank: vq.bank, account: vq.account });
+  const cls = r.verdict === "unknown" ? "suspicious" : r.verdict;
+  const advice = r.verdict === "unknown"
+    ? "Chưa ai báo STK này — nhưng KHÔNG có nghĩa là an toàn. Xem kỹ tên người nhận trong app ngân hàng; chỉ chuyển khi chắc chắn người nhận là ai."
+    : ADVICE.phishing;
+  // Báo STK lừa đảo: bấm 2 lần (báo sai làm hại người bán thật).
+  const btn = el("button", { class: "ghost" }, icon("i-flag"), "Báo STK này lừa đảo");
+  let armed = false;
+  btn.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      btn.textContent = "Bấm lần nữa nếu bạn chắc chắn (đã bị lừa / có bằng chứng)";
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await post("/report-account", { bank: vq.bank, account: vq.account, note: "web" });
+      btn.textContent = "Cảm ơn! Quản trị viên sẽ xem xét.";
+    } catch {
+      btn.textContent = "Gửi báo cáo thất bại";
+    }
+  });
+  showBox(`result ${cls}`, resultHead(cls, null, ACCOUNT_LABEL[r.verdict], advice, [`Ngân hàng: ${r.bank_name}`]),
+    ...info, el("ul", {}, r.reasons.map((x) => el("li", {}, x))), el("div", { class: "row" }, btn));
+}
+
 // Đã đọc được nội dung mã QR (từ ảnh hoặc camera): kiểm tra link bên trong.
 async function handleQrText(text) {
-  const u = parseUrl(text);
+  const vq = parseVietQr(text);
+  if (vq) return handleVietQr(vq, text);
+  // Chỉ coi là link khi có http(s):// hoặc trông như tên miền (www.abc.vn/x) — không tự gắn https:// vào mọi chuỗi.
+  const looksLikeLink = /^https?:\/\//i.test(text.trim())
+    || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(text.trim());
+  const u = looksLikeLink ? parseUrl(text) : null;
   if (!u || !/^https?:$/.test(u.protocol)) {
     showBox("result suspicious",
       resultHead("suspicious", null, "Mã QR không chứa đường link web",

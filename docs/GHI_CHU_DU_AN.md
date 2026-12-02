@@ -55,7 +55,10 @@
 | Badge `!` trên icon, popup xem kết quả + lý do | `src/popup.ts`, `popup.html` | |
 | Bộ luật chạy offline khi backend lỗi | `src/analyzer.ts` → `analyzeLocal` | **Phải giữ giống** `backend/app/heuristics.py` |
 | Rê chuột vào link → tooltip nếu đáng ngờ | `src/content.ts` (cuối file) | Chỉ chấm bằng luật trên máy, không gửi gì lên server |
-| Quét mã QR trên màn hình (quishing) | `src/popup.ts` → `scanQr` | `captureVisibleTab` + thư viện `jsqr`. Thử cả màn hình rồi từng góc phần tư |
+| Quét **mọi** mã QR trên trang (quishing) — làm lại 02/12/2026 | `src/popup.ts` → `scanQr`, `src/qr.ts` → `scanImage` | Hai nguồn gộp theo nội dung mã: (1) `chrome.scripting.executeScript` vào **mọi khung** lấy ảnh / canvas / SVG / ảnh nền CSS / ảnh tải lười (`data-src`) — **cả phần chưa cuộn tới**, đọc ảnh gốc (popup tải lại ảnh khác tên miền bằng quyền extension); (2) ảnh chụp phần đang thấy (bắt video, canvas khác tên miền). Ra **danh sách**: "Tìm thấy N mã: x lừa đảo, y an toàn…", mã nguy hiểm lên đầu, nút **📍 Chỉ trên trang** (cuộn tới + nháy khung). Mã không phải link: nhận ra **VietQR** (đọc số tài khoản, số tiền), Wi-Fi, gọi điện; link không có `https://` (`www.abc.vn`) vẫn được chấm (`src/qrtext.ts`) |
+| **Rê chuột lên mã QR → tooltip** mã dẫn tới đâu + an toàn không | `src/qrhover.ts` (chạy mọi khung), background `QR_DECODE` | `elementsFromPoint` (bắt cả ảnh bị lớp trong suốt phủ). Ảnh cùng tên miền/canvas đọc tại trang; ảnh khác tên miền thì background tải lại **không kèm cookie** (trang độc không nhờ extension đọc trộm ảnh cần đăng nhập ở web khác được); SVG đổi sang PNG ngay tại trang (service worker không vẽ được SVG). Nhớ kết quả theo link ảnh, ảnh không phải QR thì không hiện gì. Công tắc trong popup (`qrHover`), link được gửi lên server như nút quét |
+| **Cảnh báo gõ mật khẩu vào trang lạ** (02/12/2026, kiểu Password Alert của Google) | `src/pwguard.ts` (trong trang, `document_start`, mọi khung), `src/pwguard-bg.ts` (background) | Đăng nhập ở trang **chính chủ** (thương hiệu trong `brands.json`) hoặc trang người dùng tự thêm trong popup → lưu **mã băm PBKDF2-SHA256 100.000 vòng + muối ngẫu nhiên của máy** (`pwSalt`) và độ dài, **không lưu mật khẩu, không gửi đi**. Gõ ở trang khác (ô password hoặc ô chữ che bằng `-webkit-text-security`): độ dài khớp mới băm để so → trùng thì **xóa ô, chặn gửi form, phủ cảnh báo đỏ** (Rời trang / Báo lừa đảo / "Đây là trang của tôi"), ghi lịch sử 🔑. Tên miền lấy từ `sender.url`, không tin trang tự khai. Bắt được cả trang giả mới tinh mà luật/ML/danh sách chưa biết |
+| **Tra số tài khoản trong mã VietQR** (02/12/2026) | `src/qrtext.ts` → `parseVietQr`, popup + `src/qrhover.ts`, backend `/check-account` | Đọc mã BIN ngân hàng + STK (trường 38 chuẩn EMVCo) → tra danh sách bị tố cáo. Popup có nút **🚩 Báo STK này lừa đảo** (bấm 2 lần). STK chưa ai báo hiện "STK chưa bị báo" — **không** gọi là an toàn |
 | Phân tích email đang mở trong Gmail | `src/gmail.ts` | Dựa vào class DOM của Gmail (`h2.hP`, `span.gD`, `div.a3s` **đang hiển thị**) → **Gmail đổi giao diện là hỏng**. Hiện thanh "đang kiểm tra" → xanh (an toàn) / đỏ, cam (nguy hiểm). Popup trên Gmail hiện kết quả **email đang mở** (lưu theo tab). Tắt được trong popup. **Đã thử thật 19/10/2026: chạy** |
 | Báo kết quả sai (chặn nhầm / báo lừa đảo) | `src/popup.ts` → `/report` | Hiện trong dashboard để duyệt |
 | Chặn chuyển hướng sang mạng quảng cáo popunder | `src/adblock.ts`, `src/ad-domains.json`, `blocked.html` | Dùng `declarativeNetRequest`. Trang cảnh báo: Quay lại / Mở lần này (60 giây) / Luôn cho phép |
@@ -72,6 +75,9 @@
 | `POST /analyze` | Kiểm tra 1 trang/URL. Trường `kind`: `page` (extension), `qr`, `manual` (dán vào web) |
 | `POST /analyze-email` | Kiểm tra email hoặc tin nhắn SMS (tin nhắn = email chỉ có `body`) |
 | `POST /report` | Người dùng báo sai |
+| `POST /check-account` | `{bank, account}` (BIN 6 số + STK từ VietQR) → `{verdict: unknown/suspicious/phishing, bank_name, reporters, reasons}`. `app/accounts.py`: quản trị viên xác nhận (`scam_accounts`) → `phishing`; ≥ `report_threshold` **người khác nhau** báo trong 90 ngày (`account_reports`, IP băm như `/report`) → `suspicious`; còn lại `unknown` |
+| `POST /report-account` | Báo STK lừa đảo |
+| `GET/POST /admin/accounts`, `DELETE /admin/accounts/{bank}/{stk}`, `DELETE /admin/account-reports/{bank}/{stk}` | Dashboard: xem STK bị báo, xác nhận lừa đảo, gỡ xác nhận, bỏ qua (xóa báo cáo) |
 | `GET /admin/stats`, `/admin/events`, `/admin/reports`, `/admin/lists/{whitelist|blacklist}` | Cho dashboard, cần header `X-Admin-Token` |
 | `GET /`, `/dashboard`, `/about`, `/static/*` | Trang web (file trong `app/web/`) |
 | `GET /public-stats` | Con số tổng + kết quả đánh giá cho trang `/about` (không có tên miền) |
@@ -116,6 +122,7 @@ Khóa cache email gồm cả danh sách link.
 ### Trang web
 - `/` (`app/web/index.html`, `check.js`): 4 tab Link / Mã QR (tải ảnh, Ctrl+V hoặc **quét bằng camera**; giải mã ngay trên trình duyệt) /
   Email (dán hoặc mở `.eml`) / Tin nhắn. Mỗi tab có nút điền dữ liệu mẫu để demo.
+  Mã QR chuyển khoản **VietQR** → hiện STK, ngân hàng, số tiền, tra `/check-account`, nút báo STK (bấm 2 lần).
 - **Giao diện (19/10/2026)**: font Be Vietnam Pro (Google Fonts), icon SVG vẽ sẵn trong `index.html` (`<symbol id="i-...">`,
   `check.js` gọi qua hàm `icon()`), kết quả có vòng điểm + lời khuyên theo mức. `style.css` dùng chung cho cả 3 trang, có chế độ tối.
   Khi đổi giao diện **giữ nguyên id/class** mà `extension/test/web.mjs` dùng (`#result`, `.tab[data-tab]`, `#result .row .ghost`...)
@@ -126,7 +133,7 @@ Khóa cache email gồm cả danh sách link.
   bảng đánh giá, ROC, ma trận nhầm lẫn, bảo mật.
 - `/dashboard` (`dashboard.html`, `dashboard.js`): ô số liệu, biểu đồ theo ngày (giờ VN), nguồn kết luận,
   loại kiểm tra, top tên miền độc + nút Chặn, cảnh báo gần đây, duyệt báo cáo, quản lý DS đen/trắng
-  (có tìm kiếm, cuộn).
+  (có tìm kiếm, cuộn), **STK bị tố cáo** (gom theo STK, số người báo; Xác nhận lừa đảo / Bỏ qua / Gỡ).
 
 ### Đánh giá + ML (`backend/eval/`)
 > Bản đầy đủ để viết báo cáo (dataset, làm sạch, bảng kết quả, hạn chế, câu hỏi hội đồng): `docs/DU_LIEU_VA_DANH_GIA.md`.
@@ -151,9 +158,9 @@ Khóa cache email gồm cả danh sách link.
 ### Test (4 lớp)
 | Lớp | Lệnh | Kiểm tra gì | Số kịch bản |
 |---|---|---|---|
-| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến | 172 |
-| Extension trong Chrome thật | `cd extension` → `npm run build` → `npm run e2e` | Banner, tooltip, chặn quảng cáo (danh sách + **tab tự bật của mạng lạ** + URL `utm_medium=…popup…`), affiliate, "Mở lần này", công tắc, popup, **Gmail giả lập** (cả mở thư khác không F5), **tab-under, cửa sổ nhỏ**, không chặn nhầm Back/form, **nút quét QR trong popup** (chạy trên bản sao `dist-e2e/` có quyền `<all_urls>` vì Puppeteer không bấm được icon) | 30 |
-| Trang web + dashboard | bật backend ở máy → `npm run web-test -- http://localhost:8000 <mã quản trị>` | 4 tab (tải ảnh QR thật), **camera giả phát video QR**, PWA, báo sai, /about, dashboard, OpenPhish, giao diện 390px | 16 |
+| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến, **tra STK VietQR** | 176 |
+| Extension trong Chrome thật | `cd extension` → `npm run build` → `npm run e2e` | Banner, tooltip, chặn quảng cáo (danh sách + **tab tự bật của mạng lạ** + URL `utm_medium=…popup…`), affiliate, "Mở lần này", công tắc, popup, **Gmail giả lập** (cả mở thư khác không F5), **tab-under, cửa sổ nhỏ**, không chặn nhầm Back/form, **quét QR trong popup** (trang 10 mã: ảnh khác tên miền, canvas VietQR, PNG nền trong suốt, SVG phải cuộn mới thấy, 6 mã trong 1 ảnh; chạy trên bản sao `dist-e2e/` có quyền `<all_urls>` vì Puppeteer không bấm được icon), **rê chuột lên mã QR** (tooltip, đổi mã, rời ảnh thì tắt, ảnh thường không hiện), **STK VietQR bị tố cáo** (popup + tooltip; giả lập `fetch` trong service worker nên không cần backend mới), **cảnh báo mật khẩu** (nhớ mã băm, gõ ở trang khác → cảnh báo + xóa ô + chặn form, mật khẩu khác không báo, "đây là trang của tôi"). `ONLY="Mật khẩu" npm run e2e` → chỉ chạy test có chữ đó | 38 |
+| Trang web + dashboard | bật backend ở máy → `npm run web-test -- http://localhost:8000 <mã quản trị>` | 4 tab (tải ảnh QR thật), **VietQR → tra STK, không coi là link**, **camera giả phát video QR**, PWA, báo sai, /about, dashboard (cả **STK bị tố cáo**: xác nhận/gỡ/dọn), OpenPhish, giao diện 390px. Muốn không đụng Atlas: chạy MongoDB tạm `docker run -d --name pg-test-mongo -p 27099:27017 mongo:7`, backend với `PHISHGUARD_MONGO_URI=mongodb://localhost:27099 PHISHGUARD_DB_NAME=phishguard_test PHISHGUARD_ADMIN_TOKEN=test-admin` (thêm `PYTHONUTF8=1` khi chạy `scripts.seed`) | 19 |
 | Server thật | `cd backend` → `.venv\Scripts\python -m scripts.smoke [--admin <mã>]` | Gọi đủ chức năng trên Render | 15–16 |
 
 - **CI (GitHub Actions)**: `.github/workflows/ci.yml` tự chạy pytest + typecheck/build mỗi lần push. Xem tab **Actions** trên GitHub.
@@ -219,6 +226,9 @@ Khóa cache email gồm cả danh sách link.
 | Tự bấm banner quảng cáo trên web phim lậu → vào net88.forum, không cảnh báo | Bấm vào link thật nên phần "tab tự bật" (cố ý) bỏ qua; luật `utm_medium` chỉ khớp đúng `popup` | `POP_MARKER` khớp `…_popup_…`; backend thêm luật trang cờ bạc (banner cam). `CACHE_VERSION` → v4 |
 | Quét QR tạo từ me-qr.com ra `q.me-qr.com/...` chứ không phải link đã nhập, chấm "An toàn" | Mã QR **động**: trong mã chỉ có link trung gian, mở ra mới chuyển hướng (302) tới link thật. Không phải lỗi quét; nhưng server không mở link trung gian này | Thêm các dịch vụ QR động (`q.me-qr.com`, `qrco.de`, `qr.codes`, `l.ead.me`, `qr1.be`, `qrfy.io`, `qr.page`) vào `SHORTENERS` → lý do hiện "thực ra dẫn tới <đích thật>" và chấm theo đích thật |
 | `cloud.mongodb.com` (trang quản trị Atlas) bị báo đáng ngờ 0.55 → **rà soát báo nhầm lần 2** (28/10/2026): 32/261 trang thật hay dùng bị báo nhầm (mail.yahoo.com, dash.cloudflare.com, login.salesforce.com, coinbase.com, vpbank.com.vn, googleplay.com...) | (1) "Tên miền na ná": `cloud` cách `icloud` 1 ký tự, `finance` ~ `binance`, `vpbank`/`otpbank` ~ `tpbank`; (2) thiếu tên miền chính chủ (đuôi `.google`/`.youtube`, googleplay.com, microsoftstore.com, icloud-content.com, isacombank.com.vn...); (3) **học máy lệch vì dữ liệu**: trong PhiUSIIL chỉ 3,9% tên miền hợp lệ có subdomain (lừa đảo 55%) → chấm ≥ 90% cho mail.yahoo.com, gist.github.com...; trang hay bị giả mạo (coinbase, steamcommunity) bị "nhớ" là lừa đảo | (1) `LOOKALIKE_WORDS` (backend + extension), tìm bằng cách chạy luật trên **134.792 tên miền hợp lệ** của PhiUSIIL; (2) bổ sung `BRANDS`; (3) `app/popular_domains.txt`: Tranco top 10.000 (danh sách GQ3LK) trừ 101 nền tảng bị lạm dụng (≥ 3 trang lừa đảo trong tập **train**: firebaseapp.com, web.app, weebly.com...) → học máy không cộng điểm (`app/popular.py`, sinh lại bằng `scripts/build_popular.py`). Whitelist mẫu thêm ngân hàng VN (ACB, VPBank...). Kết quả: trang thật báo nhầm 32 → 4 (3 cố ý: gist.github.com, sharepoint.com, app.netlify.com — nơi người dùng tự đăng nội dung; online.acb.com.vn hết sau khi chạy `scripts.seed`); PhiUSIIL test: Recall 0.640 → 0.639, FPR 0.571% → 0.530%. `CACHE_VERSION` → v8 |
+| Bấm "Quét mã QR" mà báo không thấy dù trang có mã (02/12/2026) | Bản cũ chỉ đọc **ảnh chụp phần đang thấy** và dừng ở mã đầu tiên: (1) mã phải cuộn mới thấy / trong iframe bị bỏ; (2) **nhiều mã cùng lúc** → jsQR ghép nhầm ô định vị của các mã khác nhau, không đọc được mã nào (thử: 6 mã/1 ảnh → 0/6); (3) mã nhỏ (< 2 điểm ảnh mỗi ô) hoặc bị đường chia 4 góc cắt ngang; (4) PNG **nền trong suốt** bị đọc thành nền đen | Viết lại (`src/qr.ts`): tô nền trắng; ảnh nhỏ phóng to (không làm mờ); mã nào đọc được thì **tô trắng rồi đọc tiếp**; trước đó tìm **các cụm điểm tối tách nhau bởi viền trắng** ở 4 độ thô, cắt đọc riêng từng cụm (10–60 ms); cuối cùng đọc ô cỡ cố định 540/360/240/160 chồng nửa ô. Thử nghiệm: 6/6, 12/12, 8/8 mã sát nhau, 19/20 mã lẫn chữ (cũ: 0). Kèm đọc ảnh gốc trong trang (cả ngoài màn hình) |
+| Trang web `/`: tải ảnh VietQR → bị chấm như một **link** (tên miền `00020101…`) | `parseUrl` tự gắn `https://` vào **mọi** chuỗi, và `new URL()` chấp nhận chuỗi số-chữ dài làm tên miền | `check.js`: nhận VietQR trước; chỉ coi là link khi có `http(s)://` hoặc trông như tên miền (`www.abc.vn/x`) |
+| Test e2e mật khẩu: bấm "Đăng nhập" mà không lưu được gì | Trang http có ô mật khẩu → PhishGuard hiện **banner đáng ngờ ở đầu trang, che mất nút**; cú bấm rơi vào banner | Không phải lỗi code: trang thử đặt form thấp xuống (`padding-top: 260px`) |
 | Code ghi qua lệnh shell bị mất dấu gạch chéo ngược (regex hỏng, ký tự xuống dòng `\n` bị biến thành xuống dòng thật) | Heredoc trong công cụ shell | Sửa bằng công cụ Edit; luôn chạy test **trước** khi commit |
 
 ---
@@ -226,6 +236,10 @@ Khóa cache email gồm cả danh sách link.
 ## 5. Hạn chế / chưa kiểm chứng
 
 - **Nút quét QR trong popup:** test tự động đã chạy được phần chụp → đọc mã → chấm (bản sao có quyền `<all_urls>`). Phần quyền thật (`activeTab` khi bấm icon) vẫn nên thử tay một lần trước khi demo.
+- **Quét QR:** chưa đọc được mã trong **video đang chạy** ngoài phần đang thấy, mã **dính sát nhau không có viền trắng**, mã quá mờ/nghiêng mạnh. Tooltip không đọc được canvas có vẽ ảnh khác tên miền (canvas "bẩn") — nút quét trong popup vẫn bắt được nếu mã đang hiện. Thêm quyền `scripting` (Chrome không hỏi lại người dùng vì quyền này không có cảnh báo).
+- **Cảnh báo mật khẩu:** chỉ cảnh báo **sau khi** đã gõ đủ mật khẩu — trang độc có thể đã đọc từng phím (vì vậy cảnh báo bảo người dùng đổi mật khẩu ngay). Mã băm lưu trên máy: mật khẩu yếu vẫn có thể bị dò ngược nếu máy bị chiếm (PBKDF2 100.000 vòng làm chậm việc này). Dùng chung một mật khẩu ở nhiều trang thật → sẽ bị cảnh báo ở các trang đó (bấm "Đây là trang của tôi"). Chưa thử tay trên trang đăng nhập thật (Google, ngân hàng) — nên thử một lần trước khi demo.
+- **Tra STK VietQR:** cần **deploy backend mới lên Render** (bản đang chạy chưa có `/check-account` → extension hiện "không tra được STK"). Danh sách mã BIN → tên ngân hàng (`app/accounts.py`) mới có 30 ngân hàng phổ biến; ví điện tử (MoMo, ZaloPay) chưa có. Chưa có dữ liệu STK lừa đảo thật — chỉ có những gì người dùng báo.
+- **Test e2e hay hỏng ngẫu nhiên** (có từ trước, đã thử trên code gốc 02/12/2026): test popunder chờ 8 giây và test Gmail chờ backend Render → mỗi lần chạy lỗi 1–2 test khác nhau. Chạy lại hoặc dùng `E2E_API=http://localhost:8000`.
 - Chặn tab quảng cáo tự bật: trang **hợp lệ** mở web khác bằng nút (không phải link), vd nút "Thanh toán" sang cổng lạ,
   sẽ bị hiện trang cảnh báo → bấm "Mở lần này" / "Luôn cho phép". Chưa chặn kiểu "tab-under" (tab cũ bị đổi sang quảng cáo).
 - Gmail: phụ thuộc class DOM, Gmail đổi giao diện là phải sửa `src/gmail.ts`. Chưa đọc được Reply-To trong Gmail.
@@ -247,6 +261,8 @@ Khóa cache email gồm cả danh sách link.
 
 - **Đánh giá trên tên miền, không trên URL đầy đủ:** 100% URL hợp lệ trong PhiUSIIL có dạng
   `https://www.<domain>` không có đường dẫn → train trên URL đầy đủ sẽ đạt ~100% vô nghĩa.
+- **Cảnh báo mật khẩu lưu mã băm, không lưu mật khẩu; so ở background:** content script chỉ biết **độ dài** cần quan tâm → chỉ gửi đi so khi độ dài khớp (đỡ băm mỗi phím), mã băm và muối ở `chrome.storage.local`. Băm ở background vì trang http không có `crypto.subtle`.
+- **STK chưa ai báo = "chưa bị báo", không phải "an toàn"; cần ≥ 3 người khác nhau mới cảnh báo:** STK lừa đảo mới mở chưa ai báo; ngược lại một người (hoặc đối thủ cạnh tranh) không được tự mình bôi đen STK của shop thật. Quản trị viên xác nhận mới lên mức "lừa đảo".
 - **ML là "điểm cộng" tối đa 0.3, không tự kết luận lừa đảo:** ML một mình chặn nhầm 6.3%; cộng vào luật
   giữ chặn nhầm 0.6%. Trang bị ML nghi ngờ sẽ được Gemini xem tiếp.
 - **Học máy không cộng điểm cho trang phổ biến (Tranco top 10.000):** mô hình học từ PhiUSIIL nên coi
@@ -286,7 +302,9 @@ thức của hãng — hãng không công bố danh sách đầy đủ):
 ## 8. Kịch bản demo 5 phút
 
 1. Mở trang giả mạo (`extension/test/fake-login.html`) → banner đỏ; rê chuột vào link giả → tooltip.
-2. Popup → **Quét mã QR trên màn hình** (mở một ảnh QR trên màn hình trước).
+2. Mở trang có nhiều mã QR → **rê chuột lên một mã** (tooltip) → popup → **Quét mã QR trên trang** → danh sách, bấm 📍 Chỉ trên trang.
+2b. Popup → bật 🔑 "Bảo vệ mật khẩu của trang này" ở một trang đăng nhập thử → đăng nhập → mở trang giả, gõ cùng mật khẩu → cảnh báo đỏ.
+2c. Trang web `/` → tab Mã QR → tải ảnh VietQR → hiện STK, ngân hàng, số tiền; dashboard → xác nhận STK lừa đảo → quét lại thấy "Lừa đảo".
 3. Trang web `/` → tab Email → "Điền email mẫu" → 6 lý do.
 4. `extension/test/ad-redirect.html` → bấm thử → trang cảnh báo quảng cáo / affiliate.
 5. `/about` → trình bày kiến trúc + kết quả đánh giá (dùng thay slide).

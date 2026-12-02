@@ -76,6 +76,32 @@ await test("Tab Mã QR: tải ảnh QR chứa link giả → Lừa đảo", asyn
   return "đọc được mã QR và chấm đúng";
 });
 
+// STK riêng cho test (dùng chung database với Render → dọn ở phần dashboard).
+const TEST_ACCOUNT = "9990001112";
+const VIETQR = `00020101021238540010A0000007270124000697043601109990001112` + "0208QRIBFTTA53037045405500005802VN6304ABCD";
+
+await test("Tab Mã QR: mã chuyển khoản VietQR → tra STK, không coi là link", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pg-vq-"));
+  const file = join(dir, "vietqr.png");
+  writeFileSync(file, await QRCode.toBuffer(VIETQR, { width: 400, margin: 4 }));
+  await page.click('.tab[data-tab="qr"]');
+  await (await page.$("#qr-file")).uploadFile(file);
+  await page.waitForFunction(() => /VietQR|STK/.test(document.getElementById("result").innerText), { timeout: 60000 });
+  const text = await page.$eval("#result", (e) => e.innerText);
+  for (const want of [TEST_ACCOUNT, "Vietcombank", "50.000đ", "KHÔNG có nghĩa là an toàn"]) {
+    if (!text.includes(want)) throw new Error(`thiếu "${want}": ${text.slice(0, 120)}`);
+  }
+  if (/Mức nguy hiểm|Link trong mã QR/.test(text)) throw new Error("bị chấm như một link");
+  // Báo STK: bấm 2 lần mới gửi.
+  const btn = await page.waitForSelector("#result .row button");
+  await btn.click();
+  await btn.click();
+  await page.waitForFunction(() => /Cảm ơn|thất bại/.test(document.querySelector("#result .row button").textContent), { timeout: 15000 });
+  const done = await page.$eval("#result .row button", (e) => e.textContent);
+  if (!done.includes("Cảm ơn")) throw new Error(done);
+  return "đọc STK, ngân hàng, số tiền; gửi báo cáo STK";
+});
+
 await test("Tab Email: email mẫu → Lừa đảo, nhiều lý do", async () => {
   await page.click('.tab[data-tab="email"]');
   await page.click("#em-sample");
@@ -153,6 +179,24 @@ if (ADMIN) {
     const text = await page.$eval("#feed-sync", (e) => e.textContent);
     if (!text.includes("✓")) throw new Error(text);
     return `${text} — ${await page.$eval("#feed-info", (e) => e.textContent)}`;
+  });
+
+  await test("Dashboard: STK bị báo hiện trong bảng, xác nhận / gỡ / dọn được", async () => {
+    await page.click("#refresh");
+    await page.waitForFunction((acc) => document.getElementById("accounts")?.innerText.includes(acc), { timeout: 20000 }, TEST_ACCOUNT);
+    const res = await page.evaluate(async (token, acc) => {
+      const h = { "X-Admin-Token": token, "Content-Type": "application/json" };
+      const check = async () => (await (await fetch("/check-account", { method: "POST", headers: h,
+        body: JSON.stringify({ bank: "970436", account: acc }) })).json()).verdict;
+      await fetch("/admin/accounts", { method: "POST", headers: h, body: JSON.stringify({ bank: "970436", account: acc }) });
+      const confirmed = await check();
+      await fetch(`/admin/accounts/970436/${acc}`, { method: "DELETE", headers: h });
+      await fetch(`/admin/account-reports/970436/${acc}`, { method: "DELETE", headers: h });
+      const left = (await (await fetch("/admin/accounts", { headers: h })).json()).reported.filter((a) => a.account === acc).length;
+      return { confirmed, after: await check(), left };
+    }, ADMIN, TEST_ACCOUNT);
+    if (res.confirmed !== "phishing" || res.after !== "unknown" || res.left) throw new Error(JSON.stringify(res));
+    return "xác nhận → Lừa đảo; gỡ + dọn → về 'chưa bị báo'";
   });
 
   await test("Dashboard: báo cáo thử xuất hiện rồi xóa được", async () => {

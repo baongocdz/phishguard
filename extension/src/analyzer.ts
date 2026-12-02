@@ -1,6 +1,6 @@
 import brandData from "./brands.json";
 import { API_BASE, API_TIMEOUT_MS, EMAIL_TIMEOUT_MS } from "./config";
-import type { AnalysisResult, EmailInfo, PageInfo, ReportInfo } from "./types";
+import type { AccountCheck, AnalysisResult, EmailInfo, PageInfo, ReportInfo } from "./types";
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
@@ -45,6 +45,20 @@ function tokens(host: string): string[] {
  * (sites.google.com, github.io, *.amazonaws.com... kẻ gian dựng trang lừa đảo ở đó được). */
 export function isTrustedHost(host: string): boolean {
   return Object.values(BRANDS).some((domains) => isOfficial(host, domains)) && !isOfficial(host, USER_CONTENT);
+}
+
+/** Mọi tên miền chính chủ của (các) thương hiệu sở hữu `host` (vd accounts.google.com → google.com, youtube.com, gmail.com...). */
+export function officialGroup(host: string): string[] {
+  if (!isTrustedHost(host)) return [];
+  const group = new Set<string>();
+  for (const domains of Object.values(BRANDS)) {
+    if (isOfficial(host, domains)) domains.forEach((d) => group.add(d));
+  }
+  return [...group];
+}
+
+export function hostInGroup(host: string, group: string[]): boolean {
+  return isOfficial(host, group);
 }
 
 /** Cụm tên miền "chứa" thương hiệu: 'paypalhelp', 'appleid', 'zalopay' có; 'pineapple', 'zalora', 'applebees' không. */
@@ -215,6 +229,24 @@ export async function analyzeUrl(raw: string, kind: "qr" | "manual"): Promise<An
     formCount: 0, hasPasswordField: false, linkCount: 0, externalLinkCount: 0,
     textSnippet: "", kind, collectedAt: Date.now(),
   });
+}
+
+/** Tra số tài khoản (từ VietQR) trong danh sách bị tố cáo. Lỗi mạng thì null. */
+export async function checkAccount(bank: string, account: string): Promise<AccountCheck | null> {
+  try {
+    return await postJson<AccountCheck>("/check-account", { bank, account });
+  } catch {
+    return null;
+  }
+}
+
+export async function reportAccount(bank: string, account: string, note: string): Promise<boolean> {
+  try {
+    await postJson("/report-account", { bank, account, note });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function sendReport(report: ReportInfo): Promise<boolean> {

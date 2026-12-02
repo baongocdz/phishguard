@@ -20,6 +20,13 @@ hr { border: none; border-top: 1px solid #e2e7f0; margin: 10px 0; }
 .qr-box.safe { border-left-color: #2e7d32; }
 .qr-box.suspicious { border-left-color: #ef6c00; }
 .qr-box.phishing { border-left-color: #c62828; }
+.qr-list { max-height: 340px; overflow: auto; margin-bottom: 8px; }
+.qr-summary { font-weight: 600; margin: 4px 0; }
+.qr-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.qr-head .chip { margin: 0 0 4px; font-size: 12px; }
+.qr-locate { font-size: 12px; color: #2453d6; white-space: nowrap; }
+.qr-box .url { margin: 0 0 4px; }
+.qr-note { font-size: 12px; }
 .bd { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
 .bd-row { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e2e7f0; border-radius: 6px; padding: 1px 6px 1px 1px; font-size: 12px; cursor: help; }
 .bd-tag { color: #fff; background: #607d8b; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 600; }
