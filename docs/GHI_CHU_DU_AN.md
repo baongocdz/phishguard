@@ -526,11 +526,19 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
 - **Ảo giác (mô hình bịa thông tin):** xem `docs/BAO_CAO_AO_GIAC.md`. Đã thêm sổ tay `chat_facts.py` (**đổi tính năng thì sửa cả file này**) và
   bộ lọc số điện thoại / tên miền / điều luật trong `chat.py`. Gặp ca mới thì ghi thêm vào mục 2 của báo cáo đó.
 - Cấu hình: `PHISHGUARD_LLM_URL`, `PHISHGUARD_LLM_MODEL`, `PHISHGUARD_LLM_API_KEY`. Để trống URL = tắt AI.
+- **Cho Render gọi mô hình ở máy (16/12/2026):** bấm đúp `chay_ai.bat` (`backend/scripts/share_ai.py`): nạp mô hình → bật cổng gác
+  (127.0.0.1:1235) → mở Cloudflare quick tunnel → tự thử → in địa chỉ để dán vào `PHISHGUARD_LLM_URL` trên Render. Địa chỉ đổi mỗi lần chạy.
+  **Vì sao cần cổng gác:** LM Studio nhận cả key sai và cho gọi mọi chức năng (tải/gỡ model). Cổng gác chỉ mở `POST /v1/chat/completions`,
+  bắt buộc có key, cố định model, tối đa 400 token. Test: `backend/tests/test_share_ai.py`.
+- **Riêng tư:** LM Studio mặc định ghi nội dung chat vào `~/.lmstudio/server-logs/`, trái với lời hứa "không lưu nội dung chat". Phải đặt
+  "File Logging Mode" = Off trong cài đặt server của LM Studio và xóa log cũ trước khi cho người khác dùng.
 - Web: bỏ nhãn "Bản demo". Thứ tự trả lời: **mô hình fine-tune → Gemini → câu soạn sẵn**. Câu của Gemini có dòng "Trả lời bởi Gemini",
   câu soạn sẵn ghi "Trợ lý AI đang tạm nghỉ". Khung chat báo trước là câu hỏi có lúc được gửi tới Gemini của Google.
 - **Quyết định (sinh viên, 16/12/2026):** dùng Gemini làm dự phòng cho chat. Khi đánh giá mô hình fine-tune chỉ tính câu có `source = "phishguard"`.
 - **Nhiều key Gemini:** `PHISHGUARD_GEMINI_API_KEY=key1,key2` (dùng cho cả quét trang và chat). Key hết hạn mức (429) nghỉ tới giờ Google báo,
   key sai nghỉ 1 giờ, rồi tự sang key sau; `/health` cho biết còn mấy key dùng được. Hạn mức tính theo **project**: key cùng project không thêm lượt.
 - Không lưu lịch sử chat vào MongoDB (người dùng hay kể chuyện riêng tư).
-- Còn lại: nút "Giải thích trang này" trong extension; Cloudflare Tunnel + API key để bản trên Render gọi được.
+- **Sự cố 16/12/2026 (9h):** Cloudflare quick tunnel nối được nhưng địa chỉ `*.trycloudflare.com` không được tạo (thử 4 lần, có lần chờ hơn 4 phút,
+  DNS của chính Cloudflare trả lời "không tồn tại", trang trạng thái của họ không báo lỗi tunnel). Chưa thử gọi được qua internet. Đang cân nhắc ngrok.
+- Còn lại: thử tunnel thật, gộp vào `main`, đặt biến môi trường trên Render, deploy.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.
