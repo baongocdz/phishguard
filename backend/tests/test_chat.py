@@ -2,7 +2,7 @@
 import httpx
 import pytest
 
-from app import chat
+from app import chat, gemini_client
 from app.config import settings
 from app.schemas import ChatMessage
 
@@ -30,7 +30,7 @@ def model(monkeypatch):
 def test_reply_uses_system_prompt(model):
     client, db = make_client()
     r = ask(client, "Có người xin OTP?")
-    assert r.status_code == 200 and r.json() == {"reply": "Không đưa mã OTP cho ai."}
+    assert r.status_code == 200 and r.json() == {"reply": "Không đưa mã OTP cho ai.", "source": "phishguard"}
     assert [m["role"] for m in model[0]] == ["system", "user"]
     assert model[0][0]["content"] == chat.SYSTEM_PROMPT
     assert not any(c.docs for name, c in db.items() if name not in ("whitelist", "blacklist"))  # không lưu nội dung chat
@@ -62,11 +62,58 @@ def test_bad_input_rejected(model):
     assert model == []
 
 
+@pytest.mark.parametrize("question, expected", [
+    ("bạn chạy qua api á ko phải bản dữ liệu cứng", "không phải soạn sẵn"),
+    ("PhishGuard có bản cho iPhone không?", "chưa có ứng dụng cho iPhone"),
+    ("cài tiện ích ở đâu vậy", "CHƯA có trên cửa hàng Chrome"),
+    ("ban co luu tin nhan cua minh khong", "không lưu nội dung chat"),
+    ("gửi ảnh mã qr cho bạn được không", "không nhận ảnh"),
+    ("số hotline của phishguard là bao nhiêu", "KHÔNG có hotline"),
+    ("bạn lấy lại tiền giúp mình được không", "không thể lấy lại tiền"),
+    ("hệ thống này khác gì google safe browsing", "nhiều lớp"),
+    ("số tổng đài vietcombank là bao nhiêu", "không đưa số nào"),
+    ("lừa đảo qua mạng bị phạt theo điều luật nào", "Điều 174"),
+    # Câu hỏi an toàn thông tin bình thường: không kèm gì, giữ prompt ngắn.
+    ("Ngân hàng gọi xin mã OTP có thật không?", None),
+    ("Mình lỡ chuyển khoản rồi, giờ sao?", None),
+    ("quét mã qr ở quán cà phê có an toàn không", None),
+    ("có người gửi file apk bảo cài để nhận lương, có nên cài không", None),
+    ("Shop Facebook đòi chuyển khoản trước, có nên mua?", None),
+])
+def test_product_facts_only_when_asked(model, question, expected):
+    client, _ = make_client()
+    ask(client, question)
+    extra = model[0][0]["content"].removeprefix(chat.SYSTEM_PROMPT)
+    assert expected in extra if expected else extra == ""
+
+
+@pytest.mark.parametrize("text, context, expected", [
+    ("Xem vodafone-hotro.vn/a, vietcombank.com.vn, facebook.com hoặc abc-shop.top. Đuôi .top, file app.apk, 2.5 triệu.",
+     "https://abc-shop.top/login",
+     "Xem trang chính thức, vietcombank.com.vn, facebook.com hoặc abc-shop.top. Đuôi .top, file app.apk, 2.5 triệu."),
+    ("Mở (bia-dat-a.vn, bia-dat-b.vn) nhé.", "", "Mở (trang chính thức) nhé."),
+    ("Số tổng đài của Vietcombank là 1900 888 888.", "",
+     "Số tổng đài của Vietcombank là số ghi trong ứng dụng hoặc trang chính thức."),
+    ("Số 0912.345.678 là giả, gọi 113.", "ai đó gọi từ 0912 345 678", "Số 0912.345.678 là giả, gọi 113."),
+    ("Bạn mất 5.000.000 đồng ngày 16/12/2026, mức 0.15.", "", "Bạn mất 5.000.000 đồng ngày 16/12/2026, mức 0.15."),
+    ("Theo Điều 278 Bộ luật Hình sự, phạt tù 3 năm. Hãy báo công an.", "",
+     "Hãy báo công an. Mình không chắc về điều luật cụ thể, bạn hãy hỏi cơ quan công an hoặc luật sư."),
+    ("Theo Điều 174 Bộ luật Hình sự.", "quy định tại Điều 174 Bộ luật Hình sự", "Theo Điều 174 Bộ luật Hình sự."),
+    ("Đó là tội phạm, theo Điều 174. Có thể bị phạt tù 3 đến 20 năm. Hãy báo công an.", "theo Điều 174",
+     "Đó là tội phạm, theo Điều 174. Hãy báo công an."),
+    ("Điểm càng cao càng nguy hiểm. Phish.", "", "Điểm càng cao càng nguy hiểm."),
+    ("Máy chủ Phish. Trang Phish. Guard và PhishGuard chống phishing.", "",
+     "Máy chủ PhishGuard. Trang PhishGuard và PhishGuard chống phishing."),
+])
+def test_hallucinations_are_removed(text, context, expected):
+    assert chat.remove_hallucinations(text, context) == expected
+
+
 def test_history_is_trimmed():
     history = [ChatMessage(role="user" if i % 2 == 0 else "assistant", content=f"{i} " + "a" * 1500) for i in range(19)]
     msgs = chat.build_messages(history)
-    assert msgs[1]["role"] == "user" and msgs[-1]["content"].startswith("18 ")
-    assert sum(len(m["content"]) for m in msgs[1:]) <= chat.MAX_HISTORY_CHARS
+    assert msgs[0]["role"] == "user" and msgs[-1]["content"].startswith("18 ")
+    assert sum(len(m["content"]) for m in msgs) <= chat.MAX_HISTORY_CHARS
 
 
 def test_model_off_or_broken_gives_503(monkeypatch):
@@ -83,6 +130,29 @@ def test_model_off_or_broken_gives_503(monkeypatch):
         monkeypatch.setattr(chat, "_call_model", broken)
         assert ask(client, "hỏi").status_code == 503
     assert chat._waiting == 0
+
+
+def test_gemini_answers_when_model_is_off(monkeypatch):
+    tries, sent = [], []
+
+    async def down(messages):
+        tries.append(1)
+        raise httpx.ConnectError("tắt máy")
+
+    async def gemini(key, system, messages):
+        sent.append((system, messages))
+        return "Đừng **đưa** mã OTP."
+    monkeypatch.setattr(settings, "llm_url", "http://llm.test/v1")
+    monkeypatch.setattr(settings, "gemini_api_key", "k1")
+    monkeypatch.setattr(chat, "_call_model", down)
+    monkeypatch.setattr(gemini_client, "_call_chat", gemini)
+    client, _ = make_client()
+    for _ in range(2):
+        assert ask(client, "OTP?").json() == {"reply": "Đừng đưa mã OTP.", "source": "gemini"}
+    assert len(tries) == 1  # đang nghỉ: không chờ kết nối lỗi thêm lần nữa
+    system, messages = sent[0]
+    assert "Qwen" not in system and "Gemini" in system
+    assert [m["role"] for m in messages] == ["user"]
 
 
 def test_chat_limit_is_separate(model, monkeypatch):

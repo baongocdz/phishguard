@@ -1,5 +1,6 @@
 // Trợ lý chat: hỏi mô hình đã fine-tune qua POST /chat; link trong tin nhắn được quét bằng /analyze (check.js).
-// Mô hình chạy ở máy cá nhân nên có lúc tắt: khi đó dùng câu soạn sẵn theo từ khóa (CHAT_FAQ) và nói rõ điều đó.
+// Mô hình chạy ở máy cá nhân nên có lúc tắt: máy chủ hỏi Gemini thay (có ghi nguồn); Gemini cũng hết lượt thì
+// dùng câu soạn sẵn theo từ khóa (CHAT_FAQ) và nói rõ điều đó.
 // Nội dung soạn sẵn giữ đúng theo FACTS trong training/chat_data/common.py.
 const CHAT_LINK_RE = /https?:\/\/[^\s<>"')]+|(?<![@\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"')]*)?/i;
 
@@ -65,7 +66,7 @@ async function chatCheckLink(u) {
   }
 }
 
-// Hỏi mô hình AI. Trả về null khi mô hình tắt / bận / quá giờ (máy chạy mô hình có thể đang tắt).
+// Hỏi AI: mô hình riêng trước, tắt/bận thì máy chủ tự hỏi Gemini. null = cả hai đều không dùng được.
 async function chatAskAI(url) {
   try {
     const res = await fetch("/chat", {
@@ -74,8 +75,8 @@ async function chatAskAI(url) {
       body: JSON.stringify({ messages: chatHistory.slice(-8), url }),
       signal: AbortSignal.timeout(60000),
     });
-    if (res.status === 429) return "Bạn hỏi hơi nhanh, đợi một phút rồi hỏi tiếp nhé.";
-    return res.ok ? (await res.json()).reply : null;
+    if (res.status === 429) return { error: "Bạn hỏi hơi nhanh, đợi một phút rồi hỏi tiếp nhé." };
+    return res.ok ? await res.json() : null; // {reply, source}
   } catch {
     return null;
   }
@@ -97,11 +98,15 @@ async function chatSend(text) {
 
   const waiting = chatAdd("bot", "Đang soạn câu trả lời…");
   waiting.classList.add("wait");
-  const reply = await chatAskAI(scanned ? u.href : "");
+  const answer = await chatAskAI(scanned ? u.href : "");
   waiting.remove();
-  if (reply) {
-    chatAdd("bot", reply);
-    chatHistory.push({ role: "assistant", content: reply });
+  if (answer?.error) {
+    chatHistory.pop();
+    chatAdd("bot", answer.error);
+  } else if (answer) {
+    const bubble = chatAdd("bot", answer.reply);
+    if (answer.source === "gemini") bubble.append(el("small", { class: "chat-src" }, "Trả lời bởi Gemini (AI của PhishGuard đang bận hoặc tắt)"));
+    chatHistory.push({ role: "assistant", content: answer.reply });
   } else {
     // Không giả làm AI: nói rõ đây là câu soạn sẵn. Link đã có thẻ kết quả ở trên nên chỉ cần báo.
     chatHistory.pop();

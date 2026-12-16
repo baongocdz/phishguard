@@ -190,9 +190,10 @@ def test_prompt_cannot_escape_data_block():
 async def test_invalid_json_from_model_returns_none(monkeypatch):
     from app.schemas import AnalyzeRequest
 
-    async def bad(prompt):
+    async def bad(key, prompt, system=None):
         return "day khong phai json"
 
+    monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
     monkeypatch.setattr(gemini_client, "_call_model", bad)
     assert await gemini_client.classify_with_gemini(AnalyzeRequest(**login_page())) is None
 
@@ -671,10 +672,9 @@ def test_public_stats_for_about_page():
 def test_gemini_quota_exhausted_pauses_calls(monkeypatch):
     """Hết hạn mức (429): đọc thời gian chờ Google báo, tạm ngừng gọi Gemini tới lúc đó."""
     monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
-    monkeypatch.setattr(gemini_client, "_paused_until", 0.0)
     calls = []
 
-    async def quota(prompt, system=None):
+    async def quota(key, prompt, system=None):
         calls.append(prompt)
         raise RuntimeError("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'Please retry in 18h11m57.7s.', "
                            "'details': [{'retryDelay': '65517s'}]}}")
@@ -685,9 +685,35 @@ def test_gemini_quota_exhausted_pauses_calls(monkeypatch):
     assert asyncio.run(gemini_client.classify_with_gemini(req)) is None
     assert len(calls) == 1  # lần thứ hai không gọi nữa
     assert "tạm ngừng" in gemini_client.status()
-    assert 65000 < gemini_client._paused_until - __import__("time").time() <= 65517
+    assert 65000 < gemini_client._paused["fake-key"] - __import__("time").time() <= 65517
     c, _ = make_client()
     assert "tạm ngừng" in c.get("/health").json()["gemini"]
+
+
+def test_gemini_switches_to_next_key(monkeypatch):
+    """Key hết hạn mức hoặc sai → dùng key sau; lỗi không do key thì không thử tiếp."""
+    monkeypatch.setattr(settings, "gemini_api_key", " het-luot, key-sai,,key-tot ")
+    used = []
+    errors = {"het-luot": "429 RESOURCE_EXHAUSTED retry in 2h0m0s", "key-sai": "400 API key not valid. API_KEY_INVALID"}
+
+    async def call(key, prompt, system=None):
+        used.append(key)
+        if key in errors:
+            raise RuntimeError(errors[key])
+        return '{"verdict": "phishing", "confidence": 0.9, "reasons": []}'
+
+    monkeypatch.setattr(gemini_client, "_call_model", call)
+    req = AnalyzeRequest(**login_page())
+    assert asyncio.run(gemini_client.classify_with_gemini(req)).verdict == "phishing"
+    assert used == ["het-luot", "key-sai", "key-tot"]
+    assert asyncio.run(gemini_client.classify_with_gemini(req)).verdict == "phishing"
+    assert used[3:] == ["key-tot"]  # hai key hỏng đang nghỉ
+    assert "1/3 key" in gemini_client.status() and "key-tot" not in gemini_client.status()
+
+    monkeypatch.setattr(gemini_client, "_paused", {})
+    errors["het-luot"] = "503 UNAVAILABLE model overloaded"
+    assert asyncio.run(gemini_client.classify_with_gemini(req)) is None
+    assert used[4:] == ["het-luot"]
 
 
 def test_retry_after_parsing():

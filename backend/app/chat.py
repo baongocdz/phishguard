@@ -1,36 +1,58 @@
 """Trợ lý chat: gọi mô hình đã fine-tune (Qwen3-4B) chạy trong LM Studio qua API kiểu OpenAI.
 
-Mô hình chạy ở máy cá nhân nên có thể tắt bất cứ lúc nào: mọi lỗi đều thành ChatUnavailable (503),
-trang web khi đó dùng câu trả lời soạn sẵn. Nội dung chat KHÔNG lưu vào database và không ghi log."""
+Mô hình chạy ở máy cá nhân nên có thể tắt bất cứ lúc nào: khi đó hỏi Gemini; Gemini cũng không được thì
+ChatUnavailable (503) và trang web dùng câu soạn sẵn. Câu trả lời luôn kèm nguồn để người dùng biết AI nào trả lời.
+Nội dung chat KHÔNG lưu vào database và không ghi log."""
 import asyncio
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 import httpx
 
+from . import gemini_client
+from .chat_facts import facts_for
 from .config import settings
+from .heuristics import is_trusted_host
+from .popular import is_popular
 from .schemas import AnalyzeResponse, ChatMessage
 
 log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (Path(__file__).parent / "chat_prompt.txt").read_text(encoding="utf-8").strip()
+# Dòng cuối của prompt nói về nguồn gốc mô hình fine-tune, không đúng với Gemini nên thay bằng dòng khác.
+GEMINI_PROMPT = SYSTEM_PROMPT.rsplit("\n", 1)[0] + (
+    "\n- Khi được hỏi về nguồn gốc: bạn là trợ lý PhishGuard của một đồ án sinh viên, câu này do Gemini của Google trả lời."
+    "\n- Trả lời tối đa khoảng 100 từ, viết hoa đúng chính tả, không dùng Markdown, không emoji.")
 
 MAX_TURNS = 8               # số tin nhắn gần nhất gửi cho mô hình
-MAX_HISTORY_CHARS = 5000    # context 4096 token, còn phải chừa chỗ cho system prompt và câu trả lời
+MAX_HISTORY_CHARS = 4000    # context 4096 token, còn phải chừa chỗ cho system prompt và câu trả lời
 MAX_REPLY_TOKENS = 400
 MAX_WAITING = 4             # GPU trả lời từng câu một; đông hơn thì báo bận thay vì bắt chờ mãi
 
 # Các thẻ đánh dấu DỮ LIỆU trong system prompt: chỉ backend được tạo, người dùng gõ vào thì bỏ.
 RESERVED_TAG = re.compile(r"<\s*/?\s*(?:scan_result|page_data|message_data)\b[^>]*>?|<\|[^|>]*\|>", re.I)
 
+DOMAIN = re.compile(r"(?:https?://)?(?<![\w.@-])((?:[a-z0-9-]+\.)+(?:com|vn|net|org|info|xyz|top|io|me|co|app|online|site|shop))\b(?:/[^\s,;)\"']*)?",
+                    re.I)
+
+PHONE = re.compile(r"(?<![\d.,])(?:\+?84|0)(?:[\s.-]?\d){8,10}(?!\d)|(?<![\d.,])1[89]00(?:[\s.-]?\d){2,8}(?!\d)")
+LAW = re.compile(r"\b(?:điều|khoản) \d+|\b(?:nghị định|thông tư|luật)(?: số)? \d+[/\w-]*", re.I)
+PENALTY = re.compile(r"phạt tù|năm tù|tù chung thân|tù từ \d|phạt tiền", re.I)
+SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
+
 _gpu = asyncio.Semaphore(1)
 _waiting = 0
 
 
+RETRY_AFTER_DOWN = 30.0      # không kết nối được thì nghỉ chừng này giây, khỏi bắt mỗi câu hỏi chờ lỗi lại
+_down_until = 0.0            # time.monotonic()
+
+
 class ChatUnavailable(Exception):
-    """Mô hình tắt, quá tải hoặc trả lời hỏng."""
+    """Cả mô hình riêng lẫn Gemini đều không trả lời được."""
 
 
 def clean(text: str) -> str:
@@ -38,6 +60,33 @@ def clean(text: str) -> str:
     while (out := RESERVED_TAG.sub(" ", text)) != text:
         text = out
     return text.strip()
+
+
+def remove_hallucinations(text: str, context: str) -> str:
+    """Chặn bằng code những thứ mô hình hay bịa và gây hại nếu sai: số điện thoại, địa chỉ trang, điều luật.
+    Prompt đã cấm nhưng mô hình vẫn vi phạm. Được giữ lại nếu có trong `context` (đoạn chat + thông tin backend đưa vào)
+    hoặc là trang thật đã biết."""
+    known = context.lower()
+    known_digits = re.sub(r"\D", "", context)
+
+    def domain(m: re.Match) -> str:
+        host = m.group(1).lower()
+        return m.group(0) if host in known or is_trusted_host(host) or is_popular(host) else "trang chính thức"
+
+    def phone(m: re.Match) -> str:
+        return m.group(0) if re.sub(r"\D", "", m.group(0)) in known_digits else "số ghi trong ứng dụng hoặc trang chính thức"
+
+    if any(m.group(0).lower() not in known for m in LAW.finditer(text)):
+        kept = [x for x in SENTENCE.split(text) if not LAW.search(x) and not PENALTY.search(x)]
+        text = " ".join(kept + ["Mình không chắc về điều luật cụ thể, bạn hãy hỏi cơ quan công an hoặc luật sư."])
+    elif PENALTY.search(text) and not PENALTY.search(context):  # mức phạt cũng hay bị bịa, kể cả khi điều luật đúng
+        text = " ".join(x for x in SENTENCE.split(text) if not PENALTY.search(x)) or \
+            "Mình không chắc về mức phạt cụ thể, bạn hãy hỏi cơ quan công an hoặc luật sư."
+    text = PHONE.sub(phone, DOMAIN.sub(domain, text))
+    text = re.sub(r"(?:trang(?: web)? )?trang chính thức(?:(?:,| hoặc| và) trang chính thức)*", "trang chính thức", text)
+    # Mô hình đôi khi viết cụt tên sản phẩm: "Phish. Guard", "máy chủ Phish.", hoặc thừa một chữ "Phish." ở cuối.
+    text = re.sub(r"(?<=[.!?])\s+(?:Điều này giúp )?Phish\.$", "", text)
+    return re.sub(r"\bPhish(?:\. ?Guard)?\b(?!Guard)", "PhishGuard", text)
 
 
 def scan_block(url: str, scan: AnalyzeResponse) -> str:
@@ -60,7 +109,7 @@ def build_messages(history: list[ChatMessage], url: str = "", scan: AnalyzeRespo
         kept.pop(0)
     if scan is not None:
         kept[-1]["content"] = scan_block(url, scan) + kept[-1]["content"]
-    return [{"role": "system", "content": SYSTEM_PROMPT}, *kept]
+    return kept
 
 
 async def _call_model(messages: list[dict]) -> str:
@@ -77,20 +126,35 @@ async def _call_model(messages: list[dict]) -> str:
         return res.json()["choices"][0]["message"]["content"]
 
 
-async def reply(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None) -> str:
-    global _waiting
-    if not settings.llm_url or _waiting >= MAX_WAITING:
-        raise ChatUnavailable
+async def _ask_own_model(messages: list[dict]) -> str | None:
+    """None nếu mô hình riêng tắt, quá tải, quá giờ hoặc trả lời hỏng."""
+    global _waiting, _down_until
+    if not settings.llm_url or _waiting >= MAX_WAITING or time.monotonic() < _down_until:
+        return None
+
+    async def in_turn() -> str:
+        async with _gpu:
+            return await _call_model(messages)
+
     _waiting += 1
     try:
-        async with _gpu:
-            text = await _call_model(build_messages(history, url, scan))
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, IndexError, TypeError) as err:
-        log.warning("Trợ lý chat không trả lời được: %s", type(err).__name__)
-        raise ChatUnavailable from err
+        # Tính cả thời gian xếp hàng, để còn kịp hỏi Gemini trước khi trình duyệt bỏ cuộc.
+        return clean(await asyncio.wait_for(in_turn(), settings.llm_timeout_seconds) or "") or None
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError, KeyError, IndexError, TypeError) as err:
+        if isinstance(err, (httpx.ConnectError, httpx.ConnectTimeout)):
+            _down_until = time.monotonic() + RETRY_AFTER_DOWN
+        log.warning("Mô hình riêng không trả lời được: %s", type(err).__name__)
+        return None
     finally:
         _waiting -= 1
-    text = clean(text or "")
-    if not text:
-        raise ChatUnavailable
-    return text
+
+
+async def reply(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None) -> tuple[str, str]:
+    """Trả về (câu trả lời, nguồn): nguồn là "phishguard" (mô hình fine-tune) hoặc "gemini"."""
+    messages, facts = build_messages(history, url, scan), facts_for(history[-1].content)
+    context = " ".join(m["content"] for m in messages) + facts
+    if text := await _ask_own_model([{"role": "system", "content": SYSTEM_PROMPT + facts}, *messages]):
+        return remove_hallucinations(text, context), "phishguard"
+    if text := clean(await gemini_client.chat(GEMINI_PROMPT + facts, messages) or "").replace("**", ""):
+        return remove_hallucinations(text, context), "gemini"
+    raise ChatUnavailable

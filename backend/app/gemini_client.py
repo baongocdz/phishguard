@@ -7,7 +7,7 @@ from typing import Literal
 
 from google import genai
 from google.genai import types
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from .config import settings
 from .schemas import AnalyzeRequest, EmailRequest
@@ -95,18 +95,17 @@ def build_email_prompt(req: EmailRequest) -> str:
     )
 
 
-_client: genai.Client | None = None
+_clients: dict[str, genai.Client] = {}
 
 
-def _get_client() -> genai.Client:
-    global _client
-    if _client is None:
-        _client = genai.Client(api_key=settings.gemini_api_key)
-    return _client
+def _get_client(key: str) -> genai.Client:
+    if key not in _clients:
+        _clients[key] = genai.Client(api_key=key)
+    return _clients[key]
 
 
-async def _call_model(prompt: str, system: str = SYSTEM_PROMPT) -> str:
-    response = await _get_client().aio.models.generate_content(
+async def _call_model(key: str, prompt: str, system: str = SYSTEM_PROMPT) -> str:
+    response = await _get_client(key).aio.models.generate_content(
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(
@@ -123,16 +122,33 @@ async def _call_model(prompt: str, system: str = SYSTEM_PROMPT) -> str:
 async def classify_with_gemini(req: AnalyzeRequest) -> GeminiOutput | None:
     """Trả về None nếu có bất kỳ lỗi nào (hết hạn mức, quá hạn, JSON sai...).
     Backend sẽ tự quay về kết quả của luật."""
-    return await _classify(_call_model(build_prompt(req)))
+    return await _classify(build_prompt(req), SYSTEM_PROMPT)
 
 
 async def classify_email(req: EmailRequest) -> GeminiOutput | None:
-    return await _classify(_call_model(build_email_prompt(req), EMAIL_SYSTEM_PROMPT))
+    return await _classify(build_email_prompt(req), EMAIL_SYSTEM_PROMPT)
+
+
+async def _call_chat(key: str, system: str, messages: list[dict]) -> str:
+    response = await _get_client(key).aio.models.generate_content(
+        model=settings.gemini_model,
+        contents=[types.Content(role="model" if m["role"] == "assistant" else "user",
+                                parts=[types.Part(text=m["content"])]) for m in messages],
+        config=types.GenerateContentConfig(system_instruction=system, temperature=0.0, max_output_tokens=2048),
+    )
+    return response.text or ""
+
+
+async def chat(system: str, messages: list[dict]) -> str | None:
+    """Trả lời chat thay mô hình riêng khi nó tắt/bận. None nếu Gemini cũng không dùng được."""
+    return await _try_keys(lambda key: _call_chat(key, system, messages)) or None
 
 
 # Hết hạn mức (429 RESOURCE_EXHAUSTED): Google báo phải chờ bao lâu (gói Free có model chỉ 20 lượt/ngày, làm mới lúc
-# 0 giờ giờ Thái Bình Dương). Trong lúc đó không gọi nữa: đỡ chờ lỗi ở mỗi yêu cầu và log không ngập lỗi.
-_paused_until = 0.0  # time.time()
+# 0 giờ giờ Thái Bình Dương). Trong lúc đó không gọi key đó nữa: đỡ chờ lỗi ở mỗi yêu cầu và log không ngập lỗi.
+# Hạn mức tính theo PROJECT của Google: nhiều key trong cùng một project dùng chung một hạn mức.
+_paused: dict[str, float] = {}  # key -> time.time() được gọi lại
+_BAD_KEY_PAUSE = 3600.0         # key sai / bị khóa: bỏ qua một giờ rồi thử lại
 _RETRY_SECONDS = re.compile(r"retryDelay'?\"?:\s*'?\"?(\d+)s")
 _RETRY_TEXT = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?")
 
@@ -147,32 +163,57 @@ def _retry_after(message: str) -> float:
     return 60.0
 
 
+def api_keys() -> list[str]:
+    """PHISHGUARD_GEMINI_API_KEY nhận một hoặc nhiều key, cách nhau bằng dấu phẩy; dùng theo thứ tự."""
+    return list(dict.fromkeys(k.strip() for k in settings.gemini_api_key.split(",") if k.strip()))
+
+
+def _ready_keys() -> list[str]:
+    return [k for k in api_keys() if time.time() >= _paused.get(k, 0)]
+
+
 def status() -> str:
-    """Trạng thái lớp AI cho /health: on | off (chưa có key) | paused until <giờ>."""
-    if not settings.gemini_api_key:
+    """Trạng thái lớp AI cho /health: on | off (chưa có key) | paused until <giờ>. Không bao giờ in key."""
+    keys = api_keys()
+    if not keys:
         return "off (chưa cấu hình API key)"
-    if time.time() < _paused_until:
-        until = datetime.fromtimestamp(_paused_until, timezone(timedelta(hours=7))).strftime("%H:%M %d/%m (giờ VN)")
+    ready = len(_ready_keys())
+    if not ready:
+        soonest = min(_paused[k] for k in keys)
+        until = datetime.fromtimestamp(soonest, timezone(timedelta(hours=7))).strftime("%H:%M %d/%m (giờ VN)")
         return f"tạm ngừng tới {until} (hết hạn mức Gemini)"
-    return f"on ({settings.gemini_model})"
+    return f"on ({settings.gemini_model})" + (f", {ready}/{len(keys)} key dùng được" if len(keys) > 1 else "")
 
 
-async def _classify(call) -> GeminiOutput | None:
-    global _paused_until
-    if time.time() < _paused_until:
-        call.close()  # coroutine chưa chạy: đóng lại, không gọi Gemini
+async def _try_keys(call) -> str | None:
+    """Gọi `call(key)` với từng key còn dùng được; key hết hạn mức hoặc bị từ chối thì chuyển sang key sau.
+    Lỗi khác (mạng, quá giờ, model quá tải) thì dừng: đổi key không giúp được gì."""
+    deadline = time.monotonic() + settings.gemini_timeout_seconds  # tính chung cho mọi key
+    for key in _ready_keys():
+        name = f"key {api_keys().index(key) + 1}"
+        try:
+            return await asyncio.wait_for(call(key), timeout=max(0.1, deadline - time.monotonic()))
+        except Exception as e:  # lỗi mạng, 429, timeout, sai key/model...
+            message = str(e)
+            if "429" in message or "RESOURCE_EXHAUSTED" in message:
+                wait = min(_retry_after(message), 24 * 3600)
+                _paused[key] = time.time() + wait
+                log.warning("Gemini %s hết hạn mức: tạm ngừng %.0f phút.", name, wait / 60)
+            elif "API_KEY_INVALID" in message or "API key" in message or "PERMISSION_DENIED" in message:
+                _paused[key] = time.time() + _BAD_KEY_PAUSE
+                log.warning("Gemini %s không hợp lệ hoặc bị khóa, bỏ qua.", name)
+            else:
+                log.warning("Gọi Gemini thất bại (%s): %s", type(e).__name__, message[:300])
+                return None
+    return None
+
+
+async def _classify(prompt: str, system: str) -> GeminiOutput | None:
+    text = await _try_keys(lambda key: _call_model(key, prompt, system))
+    if text is None:
         return None
     try:
-        text = await asyncio.wait_for(call, timeout=settings.gemini_timeout_seconds)
         return GeminiOutput.model_validate_json(text)
-    except (ValidationError, ValueError) as e:
+    except ValueError as e:  # gồm cả ValidationError
         log.warning("Gemini trả về dữ liệu không hợp lệ: %s", e)
-    except Exception as e:  # lỗi mạng, 429, timeout, sai key/model...
-        message = str(e)
-        if "429" in message or "RESOURCE_EXHAUSTED" in message:
-            wait = min(_retry_after(message), 24 * 3600)
-            _paused_until = time.time() + wait
-            log.warning("Gemini hết hạn mức: tạm ngừng gọi %.0f phút (%s).", wait / 60, status())
-        else:
-            log.warning("Gọi Gemini thất bại (%s): %s", type(e).__name__, message[:300])
-    return None
+        return None

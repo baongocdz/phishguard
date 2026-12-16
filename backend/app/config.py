@@ -11,13 +11,14 @@ class Settings(BaseSettings):
     # --- Gemini (tuần 6) ---
     # Để trống thì backend chạy như tuần 5 (chỉ dùng luật), không gọi Gemini.
     # KHÔNG ghi key vào code: đặt trong .env (local) hoặc biến môi trường (Render).
+    # Nhiều key thì cách nhau bằng dấu phẩy: key trước hết hạn mức sẽ tự chuyển sang key sau.
     gemini_api_key: str = ""
     # Thay bằng model ID chính xác lấy trong Google AI Studio.
     gemini_model: str = "gemini-flash-lite-latest"
     gemini_timeout_seconds: float = 10.0
 
     # --- Trợ lý chat (mô hình đã fine-tune, chạy trong LM Studio) ---
-    # Vd "http://127.0.0.1:1234/v1". Để trống = tắt, trang web dùng câu trả lời soạn sẵn.
+    # Vd "http://127.0.0.1:1234/v1". Để trống = tắt, chat dùng Gemini.
     llm_url: str = ""
     llm_model: str = "phishguard"
     llm_api_key: str = ""

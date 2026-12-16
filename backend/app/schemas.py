@@ -103,6 +103,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
+    source: Literal["phishguard", "gemini"]  # mô hình tự fine-tune, hay Gemini dự phòng
 
 
 class ReportRequest(BaseModel):

@@ -104,7 +104,7 @@ async def predict_url(req: PredictUrlRequest):
 
 @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(limit_chat_by_ip)])
 async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
-    """Trợ lý an toàn thông tin (mô hình đã fine-tune). 503 = mô hình đang tắt hoặc bận."""
+    """Trợ lý an toàn thông tin (mô hình đã fine-tune, dự phòng Gemini). 503 = cả hai đều không dùng được."""
     if req.messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="Tin nhắn cuối phải là câu hỏi của người dùng.")
     scan = None
@@ -119,7 +119,8 @@ async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
         scan = await service.analyze(db, AnalyzeRequest(url=req.url, hostname=host, protocol=parts.scheme + ":",
                                                         kind="manual"))
     try:
-        return ChatResponse(reply=await chat.reply(req.messages, req.url, scan))
+        text, source = await chat.reply(req.messages, req.url, scan)
+        return ChatResponse(reply=text, source=source)
     except chat.ChatUnavailable:
         raise HTTPException(status_code=503, detail="Trợ lý AI đang tạm nghỉ.")
 

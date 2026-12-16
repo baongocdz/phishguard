@@ -235,6 +235,7 @@ button { font: inherit; cursor: pointer; }
 .chat-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .chat-msg { max-width: 88%; padding: 8px 12px; border-radius: 12px; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
 .chat-msg.bot { align-self: flex-start; background: var(--soft); border: 1px solid var(--line); }
+.chat-src { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
 .chat-msg.wait { opacity: .65; font-style: italic; }
 .chat-msg.user { align-self: flex-end; background: var(--primary); color: var(--on-primary); }
 .chat-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }

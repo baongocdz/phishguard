@@ -512,12 +512,23 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
 - `POST /chat` (`backend/app/chat.py`): nhận đoạn chat gần nhất + `url` (nếu có). Có `url` thì **backend tự quét** rồi đưa kết quả vào
   `<scan_result>`, không tin kết quả do trình duyệt gửi. Mô hình tắt / bận / quá 45 giây → 503.
 - Chống prompt injection: không nhận vai `system` từ người dùng; bỏ các thẻ `<scan_result>`, `<page_data>`, `<message_data>` người dùng tự gõ.
-- Giới hạn: 10 câu/phút/IP (đếm riêng với `/analyze`), 8 tin nhắn và 5.000 ký tự gần nhất, tối đa 4 yêu cầu chờ GPU cùng lúc.
-- Prompt lúc chạy là `backend/app/chat_prompt.txt` = prompt lúc train (`training/chat_data/system_prompt.txt`, giữ nguyên) + 6 quy tắc sửa lỗi
+- Giới hạn: 10 câu/phút/IP (đếm riêng với `/analyze`), 8 tin nhắn và 4.000 ký tự gần nhất, tối đa 4 yêu cầu chờ GPU cùng lúc.
+- Prompt lúc chạy là `backend/app/chat_prompt.txt` = prompt lúc train (`training/chat_data/system_prompt.txt`, giữ nguyên) + các quy tắc sửa lỗi
   thấy khi thử. Cần ghi rõ điều này trong báo cáo.
+- Chạy lại 85 câu với prompt lúc chạy (`data/gguf_answers_prompt2.jsonl`, GGUF, `repeat_penalty` 1.0): trung vị 5,5 giây, lâu nhất 10 giây,
+  trung bình 67 từ; 0 câu nêu tên miền lạ, 0 câu "điểm an toàn", 0 câu gọi code là mã độc (Claude đọc, chưa có người chấm).
+  Tác dụng phụ: 9/10 câu hỏi về trang an toàn bị khuyên đổi mật khẩu dù không hỏi → sửa 2 quy tắc, thử lại **riêng nhóm scan** (19 câu): còn 4/10.
+  Chưa chạy lại cả 85 câu với bản prompt cuối.
+- **Khi báo cáo:** prompt được chỉnh dựa trên chính các câu test này, nên số liệu sau khi chỉnh không còn là đánh giá độc lập. Số liệu so sánh
+  gốc / fine-tune ở trên dùng prompt lúc train nên không bị ảnh hưởng.
+- **Ảo giác (mô hình bịa thông tin):** xem `docs/BAO_CAO_AO_GIAC.md`. Đã thêm sổ tay `chat_facts.py` (**đổi tính năng thì sửa cả file này**) và
+  bộ lọc số điện thoại / tên miền / điều luật trong `chat.py`. Gặp ca mới thì ghi thêm vào mục 2 của báo cáo đó.
 - Cấu hình: `PHISHGUARD_LLM_URL`, `PHISHGUARD_LLM_MODEL`, `PHISHGUARD_LLM_API_KEY`. Để trống URL = tắt AI.
-- Web: bỏ nhãn "Bản demo". AI tắt thì dùng câu soạn sẵn và **ghi rõ** "Trợ lý AI đang tạm nghỉ".
-- **Quyết định:** không dùng Gemini làm dự phòng cho chat (nội dung chat không gửi sang bên thứ ba, và không lẫn câu của Gemini với câu của
-  mô hình tự fine-tune); không lưu lịch sử chat vào MongoDB (người dùng hay kể chuyện riêng tư).
+- Web: bỏ nhãn "Bản demo". Thứ tự trả lời: **mô hình fine-tune → Gemini → câu soạn sẵn**. Câu của Gemini có dòng "Trả lời bởi Gemini",
+  câu soạn sẵn ghi "Trợ lý AI đang tạm nghỉ". Khung chat báo trước là câu hỏi có lúc được gửi tới Gemini của Google.
+- **Quyết định (sinh viên, 16/12/2026):** dùng Gemini làm dự phòng cho chat. Khi đánh giá mô hình fine-tune chỉ tính câu có `source = "phishguard"`.
+- **Nhiều key Gemini:** `PHISHGUARD_GEMINI_API_KEY=key1,key2` (dùng cho cả quét trang và chat). Key hết hạn mức (429) nghỉ tới giờ Google báo,
+  key sai nghỉ 1 giờ, rồi tự sang key sau; `/health` cho biết còn mấy key dùng được. Hạn mức tính theo **project**: key cùng project không thêm lượt.
+- Không lưu lịch sử chat vào MongoDB (người dùng hay kể chuyện riêng tư).
 - Còn lại: nút "Giải thích trang này" trong extension; Cloudflare Tunnel + API key để bản trên Render gọi được.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.

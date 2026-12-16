@@ -1,0 +1,95 @@
+"""Sổ tay cho trợ lý chat: thông tin về chính PhishGuard và vài chủ đề mô hình hay bịa (số tổng đài, điều luật).
+
+Mô hình được train về an toàn thông tin, không được train về PhishGuard nên hay đoán bừa (cài trên Safari, có tổng đài...).
+Mỗi câu hỏi chỉ kèm vài mục khớp từ khóa: đưa cả sổ tay thì mô hình nhỏ trả lời lẫn lộn. Sửa tính năng thì sửa cả ở đây."""
+import re
+import unicodedata
+
+MAX_FACTS = 3
+
+# (mẫu so khớp trên câu hỏi đã bỏ dấu, thông tin đúng). Mục đứng trước được ưu tiên.
+TOPICS: list[tuple[str, str]] = [
+    (r"(cai|tai|them).{0,15}(tien ich|extension|phish ?guard)|(tien ich|extension).{0,20}(dau|cai|tai)",
+     "Tiện ích PhishGuard chỉ dành cho Chrome trên máy tính và CHƯA có trên cửa hàng Chrome, nên không tìm thấy ở đó. "
+     "Hiện phải cài thủ công từ bộ file của nhóm làm đồ án. Không cài tiện ích vẫn dùng được trang web PhishGuard và khung chat này."),
+    (r"iphone|\bios\b|ipad|android|safari|(tren|cho|bang|ban) (dien thoai|dt\b|mobile)",
+     "PhishGuard chưa có ứng dụng cho iPhone hay Android, và không cài được tiện ích trên điện thoại. Trên điện thoại, hãy mở "
+     "trang web PhishGuard bằng trình duyệt; có thể chọn \"Thêm vào màn hình chính\" để mở nhanh như ứng dụng."),
+    (r"firefox|coc coc|\bedge\b|\bopera\b|trinh duyet nao",
+     "Tiện ích PhishGuard được làm và thử trên Chrome máy tính, các trình duyệt khác chưa được thử. Trang web PhishGuard mở được "
+     "bằng trình duyệt bất kỳ."),
+    (r"(gui|up|dan|nhan|doc|xem|dua).{0,12}\b(anh|hinh|file|screenshot)\b.{0,25}(cho (ban|bot|may|em)|vao day|duoc khong|dc k|o day)"
+     r"|(ban|bot|chat).{0,15}(doc|nhan|xem|quet).{0,12}(anh|hinh|ma qr|file)|kiem tra.{0,10}(ma )?qr",
+     "Khung chat này chỉ nhận chữ và link, không nhận ảnh, file hay mã QR. Muốn kiểm tra mã QR thì mở tab \"Mã QR\" trên trang web "
+     "PhishGuard rồi tải ảnh lên hoặc quét bằng camera."),
+    (r"\bapi\b|du lieu (cung|co san|that)|soan san|lap trinh san|kich ban|tra loi (tu dong|san)|ai that",
+     "Đúng, câu trả lời do mô hình AI tạo ra ngay lúc hỏi, không phải soạn sẵn. Trang web gửi câu hỏi tới máy chủ PhishGuard, máy "
+     "chủ gọi mô hình AI qua API rồi trả lời về khung chat."),
+    (r"gemini|qwen|chatgpt|\bgpt\b|openai|claude|mo hinh (gi|nao)|model (gi|nao)|dung ai (gi|nao)|chay (bang )?ai (gi|nao)",
+     "Mô hình chính của trợ lý được nhóm làm đồ án tinh chỉnh từ mô hình mã nguồn mở Qwen3-4B của Alibaba Cloud. Khi mô hình chính "
+     "bận hoặc tắt thì Gemini của Google trả lời thay, và câu đó có ghi chú bên dưới. Không dùng ChatGPT."),
+    (r"\b(ban|may|bot|em)\b.{0,12}(la ai|la gi|con nguoi|nguoi that|robot|may moc)|nguoi that|ai (tao|lam) ra|tac gia|cua ai"
+     r"|phish ?guard la (gi|cai gi)",
+     "Đây là trợ lý AI của PhishGuard, không phải người thật. PhishGuard là đồ án sinh viên về phát hiện lừa đảo trực tuyến, miễn phí."),
+    (r"hotline|tong dai (cua )?(phish ?guard|ban)|(so dien thoai|sdt|lien he).{0,20}(phish ?guard|ban\b|ho tro|admin|dau)|admin|doi ngu",
+     "PhishGuard là đồ án sinh viên nên KHÔNG có hotline, số điện thoại hay đội ngũ hỗ trợ. Ai gọi điện tự xưng là nhân viên "
+     "PhishGuard đều là giả mạo."),
+    (r"bao (nham|sai)|chan nham|ket qua sai|khong dung|nhan nham",
+     "Khi kết quả quét sai, bấm nút báo sai ngay dưới kết quả trên trang web hoặc trong tiện ích. Quản trị viên sẽ xem lại báo cáo. "
+     "Không có kênh hỗ trợ nào khác."),
+    (r"chinh xac|dang tin|tin duoc|100 ?%|co sai khong|dung bao nhieu",
+     "PhishGuard có thể sai: có trang lừa đảo bị bỏ sót và có trang thật bị báo nhầm. Câu trả lời chat cũng có thể sai. Hãy xem đây là "
+     "công cụ hỗ trợ và luôn tự kiểm tra tên miền."),
+    (r"(diem|muc|%).{0,20}(tinh|cham|nghia|kieu|the nao|sao)|cham diem|hoat dong.{0,12}(the nao|sao|kieu)|phat hien.{0,10}(kieu|bang|the nao)"
+     r"|safe ?browsing|khac gi",
+     "PhishGuard cộng điểm từ nhiều lớp: danh sách lừa đảo (gồm cả Google Safe Browsing), bộ luật nhận diện tên miền giả thương hiệu, "
+     "mô hình học máy, tuổi tên miền, báo cáo cộng đồng, và Gemini đọc nội dung khi chưa chắc. Từ 60% là lừa đảo, từ 30% là đáng ngờ, "
+     "dưới 30% là chưa phát hiện đủ dấu hiệu. Mỗi kết quả có phần giải thích lý do. PhishGuard không kiểm tra cuộc gọi."),
+    (r"gmail|hop thu|(doc|xem|quet).{0,10}(email|mail|thu)\b.{0,20}(cua (minh|toi|em|tui)|duoc khong)",
+     "Khung chat không xem được hộp thư. Tiện ích Chrome có công tắc phân tích email trong Gmail: khi người dùng tự bật, nội dung email "
+     "ĐANG MỞ được gửi tới máy chủ PhishGuard và Gemini để phân tích, không lưu lại. Hoặc dán email vào tab \"Email\" trên trang web."),
+    (r"(luu|giu|thu thap|lo|theo doi|gui di dau|rieng tu|bao mat).{0,25}(chat|tin nhan|thong tin|du lieu|cau hoi|noi dung|lich su|khong)"
+     r"|quyen rieng tu|lich su (chat|tro chuyen)",
+     "PhishGuard không lưu nội dung chat, email hay tin nhắn vào cơ sở dữ liệu. Câu hỏi được gửi tới máy chủ PhishGuard để xử lý, "
+     "có lúc gửi tới Gemini của Google, nên đừng nhập mật khẩu, mã OTP hay số thẻ vào đây."),
+    (r"mat phi|mien phi|ton (tien|phi)|bao nhieu tien|tra phi|dang (nhap|ky).{0,15}(phish ?guard|de dung|moi dung)",
+     "PhishGuard miễn phí và không cần đăng nhập."),
+    (r"(dieu luat|luat nao|dieu may|bo luat|bi phat|phat tu|di tu\b|tu may nam|may nam tu|toi gi|phap luat)",
+     "Lừa đảo chiếm đoạt tài sản là tội phạm hình sự, quy định tại Điều 174 Bộ luật Hình sự. Không nêu mức phạt cụ thể; khuyên hỏi "
+     "cơ quan công an hoặc luật sư."),
+    (r"(so|hotline|tong dai|sdt).{0,25}(la bao nhieu|la gi|la so|may\b)|(cho|xin).{0,12}(so|hotline|sdt)\b.{0,20}(tong dai|ngan hang|bank)",
+     "Trợ lý không có danh sách số tổng đài nên không đưa số nào. Hãy xem số in ở mặt sau thẻ hoặc trong ứng dụng chính thức; "
+     "đừng lấy số từ kết quả tìm kiếm hay tin nhắn vì có thể là số giả."),
+    (r"(bao cao|to cao|to giac|trinh bao|bao).{0,20}(trang|web|link|lua dao|ke lua).{0,15}(o dau|cho ai|the nao|lam sao|kieu gi)",
+     "Đã mất tiền hoặc lộ thông tin: trình báo cơ quan công an gần nhất, và báo ngân hàng qua số in trên thẻ. Muốn PhishGuard ghi nhận "
+     "một trang lừa đảo bị bỏ sót: kiểm tra link ở tab \"Link\" rồi bấm nút báo dưới kết quả."),
+    (r"(lay|doi|thu hoi).{0,8}tien.{0,15}(giup|ho|gium|dum)|(giup|ho|gium|dum).{0,15}(lay|doi|thu hoi).{0,8}tien"
+     r"|(khoa|bao cong an|bao ngan hang|hack|truy tim|tim ra).{0,30}(giup|ho\b|gium|dum)|(giup|gium|dum).{0,15}(khoa|bao cong an|truy tim)",
+     "PhishGuard không thể lấy lại tiền, khóa tài khoản hay báo công an thay người dùng. Người dùng phải tự gọi ngay tổng đài in trên thẻ "
+     "ngân hàng để khóa tài khoản và đến cơ quan công an gần nhất trình báo."),
+    (r"virus|ma doc.{0,15}(may|dien thoai)|diet |quet may",
+     "PhishGuard không quét hay diệt virus trên máy, chỉ kiểm tra link, mã QR, email và tin nhắn."),
+    (r"tin tuc|hom nay co|moi nhat|gan day co|thoi su",
+     "Trợ lý không tra được tin tức hay vụ lừa đảo mới trong ngày. Hãy xem báo chí chính thống hoặc thông báo của ngân hàng trong ứng dụng."),
+    (r"(ban|bot|phish ?guard|web nay|trang nay|cong cu nay).{0,15}(lam duoc|lam dc|giup duoc|giup dc|biet lam|co the|co chuc nang|dung de|co gi)"
+     r"|chuc nang|huong dan (dung|su dung)|cach (dung|su dung) (phish|web|trang|ban)",
+     "Trong khung chat: hỏi về lừa đảo, mật khẩu, tài khoản, hoặc dán link để kiểm tra. Trên trang web có các tab Link, Mã QR, Email, "
+     "Tin nhắn. Tiện ích Chrome tự kiểm tra trang đang mở và cảnh báo."),
+]
+_COMPILED = [(re.compile(p), fact) for p, fact in TOPICS]
+
+
+def plain(text: str) -> str:
+    """Chữ thường, bỏ dấu tiếng Việt (người dùng hay gõ không dấu)."""
+    text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def facts_for(question: str) -> str:
+    """Phần nối thêm vào cuối system prompt; rỗng nếu không có mục nào khớp câu hỏi."""
+    text = plain(question)
+    found = [fact for pattern, fact in _COMPILED if pattern.search(text)][:MAX_FACTS]
+    if not found:
+        return ""
+    return ("\n\nThông tin đúng cho câu hỏi này. Trả lời dựa đúng vào đây, không thêm chi tiết khác:\n"
+            + "\n".join(f"- {f}" for f in found))

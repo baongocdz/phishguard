@@ -123,7 +123,7 @@ def should_call_gemini(req: AnalyzeRequest, heuristic: AnalyzeResponse) -> bool:
     - phải có API key;
     - luật chưa kết luận chắc chắn là phishing (điểm < 0.6);
     - trang có form/ô mật khẩu hoặc đã có dấu hiệu nghi ngờ từ luật."""
-    if not settings.gemini_api_key or is_lan_host(req.hostname):
+    if not gemini_client.api_keys() or is_lan_host(req.hostname):
         return False  # không gửi nội dung trang trong mạng nội bộ ra ngoài
     if heuristic.score >= 0.6:
         return False
@@ -282,7 +282,7 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
     result = rules if official else apply_text_ml(req, rules)
     gemini_failed = False
     # Email do người dùng chủ động mở/dán nên hỏi Gemini khi luật chưa chắc chắn.
-    if settings.gemini_api_key and result.score < 0.6 and not official:
+    if gemini_client.api_keys() and result.score < 0.6 and not official:
         g = await gemini_client.classify_email(req)
         if g is None:
             gemini_failed = True

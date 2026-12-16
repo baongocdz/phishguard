@@ -1,6 +1,6 @@
 import pytest
 
-from app import rate_limit
+from app import chat, gemini_client, rate_limit
 from app.config import settings
 
 
@@ -11,6 +11,8 @@ def no_real_gemini(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "")
     monkeypatch.setattr(settings, "safe_browsing_key", "")
     monkeypatch.setattr(settings, "llm_url", "")
+    monkeypatch.setattr(gemini_client, "_paused", {})
+    monkeypatch.setattr(chat, "_down_until", 0.0)
 
 
 @pytest.fixture(autouse=True)
