@@ -590,6 +590,36 @@ def test_news_and_normal_titles_are_not_gambling(title):
     assert not any("cờ bạc" in x for x in _page("tin-tuc-abc.com", title).reasons)
 
 
+@pytest.mark.parametrize("host, flagged", [
+    ("new88.com", True), ("new88a.vip", True), ("www.shbet.club", True), ("789bet.com", True), ("8xbet.net", True),
+    ("link-hi88.com", True), ("abcbet88.com", True), ("nhacai-uytin.org", True), ("taixiuonline.net", True), ("nohu90.com", True),
+    ("alphabet.com", False), ("tibet.net", False), ("casino.fr", False), ("danhbaihat.com", False), ("cacuocthi.vn", False),
+    ("monohub.io", False), ("studio88.com", False), ("stakeholder.com", False), ("vietcombank.com.vn", False),
+])
+def test_gambling_domains(host, flagged):
+    assert any("cờ bạc" in x for x in _page(host, "").reasons) == flagged
+
+
+def test_gambling_words_found_by_extension():
+    def page(host, words):
+        return run_heuristics(AnalyzeRequest(url=f"https://{host}/", hostname=host, protocol="https:", gambling_words=words))
+    words = ["nha cai", "no hu", "tai xiu", "ban ca"]
+    assert page("trang-la-xyz.com", words).verdict == "suspicious"
+    assert page("trang-la-xyz.com", words[:3]).verdict == "safe"          # ít từ: có thể là bài báo
+    assert page("trang-la-xyz.com", ["tu bia"] * 10).verdict == "safe"    # từ không có trong danh sách
+    assert page("facebook.com", words).verdict == "safe"                  # trang phổ biến: người dùng đăng gì cũng có
+
+
+def test_gambling_content_overrides_safe_cache():
+    c, _ = make_client()
+    body = payload("https://trang-la-xyz.com/", "trang-la-xyz.com") | {"formCount": 0}
+    assert c.post("/analyze", json=body).json()["verdict"] == "safe"  # chỉ có tên miền → vào cache
+    opened = body | {"title": "Nhà cái uy tín - Casino, nổ hũ"}
+    assert c.post("/analyze", json=opened).json()["verdict"] == "suspicious"
+    again = c.post("/analyze", json=body).json()
+    assert again["verdict"] == "suspicious" and again["source"] == "cache"
+
+
 def test_official_clean_email_skips_gemini(monkeypatch):
     """Thư chính chủ, link sạch: không hỏi Gemini (Gemini hay đoán thông báo bảo mật thật là đáng ngờ)."""
     monkeypatch.setattr(settings, "gemini_api_key", "fake-key")

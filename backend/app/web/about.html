@@ -52,8 +52,9 @@
     <div class="card feat"><h3>🧩 Chrome extension</h3><p>Tự kiểm tra mọi trang đang mở, banner cảnh báo, cảnh báo khi rê chuột vào link, quét mã QR trên màn hình, phân tích email trong Gmail, chặn chuyển hướng quảng cáo.</p></div>
     <div class="card feat"><h3>🌐 Trang web kiểm tra</h3><p>Ai cũng dùng được, không cần cài đặt: dán link, <b>quét mã QR bằng camera điện thoại</b> hoặc tải ảnh, dán email hoặc file .eml, dán tin nhắn SMS/Zalo. Cài được như ứng dụng trên điện thoại.</p></div>
     <div class="card feat"><h3>📊 Dashboard quản trị</h3><p>Thống kê theo ngày, nguồn kết luận, tên miền độc nhiều nhất; duyệt báo cáo người dùng; quản lý danh sách đen/trắng; cập nhật từ OpenPhish.</p></div>
-    <div class="card feat"><h3>🤖 Học máy tự huấn luyện</h3><p>Hai mô hình: tên miền (n-gram ký tự, 175.000 tên miền PhiUSIIL, AUC 0,914) và email/tin nhắn (từ + cặp từ, 16.000 văn bản, F1 0,966, AUC 0,996). Chạy trong vài mili-giây, không cần GPU.</p></div>
+    <div class="card feat"><h3>🤖 Học máy tự huấn luyện</h3><p>Hai mô hình: tên miền (XGBoost, 175.000 tên miền PhiUSIIL, AUC 0,921) và email/tin nhắn (từ + cặp từ, 16.000 văn bản, F1 0,966, AUC 0,996). Chạy trong vài mili-giây, không cần GPU.</p></div>
     <div class="card feat"><h3>✨ AI Gemini</h3><p>Đọc hiểu nội dung trang/email khi các lớp trước chưa chắc chắn. Có cơ chế chống prompt injection.</p></div>
+    <div class="card feat"><h3>💬 Trợ lý an toàn thông tin</h3><p>Mô hình Qwen3-4B được tinh chỉnh (QLoRA) trên dữ liệu tiếng Việt về an toàn thông tin, chạy trên máy chủ AI riêng; tắt máy thì Gemini trả lời thay. Giải thích kết quả quét và dạy kỹ năng tự bảo vệ theo tinh thần Zero Trust.</p></div>
     <div class="card feat"><h3>🔍 Giải thích được</h3><p>Mỗi kết quả cho biết từng lớp góp bao nhiêu điểm — người dùng hiểu vì sao trang bị cảnh báo.</p></div>
   </div>
 
@@ -72,6 +73,8 @@
     100% URL hợp lệ có dạng <code>https://www.&lt;domain&gt;</code> — dùng URL đầy đủ sẽ cho kết quả ~100% vô nghĩa.
     FPR = tỉ lệ trang thật bị chặn nhầm.</p>
   <div class="card table-wrap"><table id="metrics"></table></div>
+  <p class="muted">Bảng trên so sánh các phương pháp với mô hình tên miền đời đầu. Bản đang chạy dùng XGBoost, kết hợp với bộ luật đạt
+    <b>Precision 0,991 · Recall 0,656 · F1 0,790 · chặn nhầm 0,4%</b> trên cùng tập test.</p>
   <p class="muted">Trên mẫu 59 tên miền, mô hình học máy đạt độ chính xác ngang Gemini (0,797) nhưng nhanh hơn khoảng 80.000 lần và miễn phí
     — vì vậy hệ thống chỉ hỏi Gemini khi thật sự cần.</p>
   <p class="muted">Mô hình email/tin nhắn (tập test 4.028 văn bản tiếng Anh): <b>Precision 0,974 · Recall 0,958 · F1 0,966 · ROC-AUC 0,996 · chặn nhầm 1,6%</b>.

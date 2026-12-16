@@ -556,5 +556,14 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
   Lỗi đã thấy khi thử 15 câu trước khi thêm: bịa app "Wi-Fi Security", khuyên soi mắt để nhận ra deepfake, "tiếp đi" thì lặp y câu cũ.
 - **Cửa sổ `chay_ai.bat`:** in sơ đồ (web → Render → Cloudflare → máy chủ AI) kèm cấu hình máy, và từng lượt hỏi (giờ, độ dài, số token, thời gian,
   lượt bị từ chối). Không in nội dung chat, IP, key.
+- **Cờ bạc bị sót (sinh viên báo, 16/12/2026):** trang nhà cái thường không có form nên extension không gửi chữ; tên miền không được xét; từ khóa
+  ít; cache "an toàn" từ lúc dán link che mất kết quả khi mở trang. Đã sửa: luật tên miền `GAMBLING_HOST` (theo tên nhà cái, vì họ đổi tên miền liên tục),
+  thêm 10 từ khóa, extension dò chữ + chữ thay thế của ảnh **ngay trong trình duyệt** rồi chỉ gửi từ khớp (≥ 4 từ; bỏ qua bài báo `og:type=article` và
+  trang phổ biến), dò lại sau 4 giây. Kết luận là "đáng ngờ", không phải "lừa đảo". Đo trên 10.057 tên miền thật: 9 tên mới bị báo, cả 9 là cờ bạc.
+  Còn sót: nhà cái tên lạ mà trang toàn ảnh không có chữ.
+- **Thêm 10 thương hiệu:** VPBank, HDBank, VNPAY, VNeID, Viettel, VinaPhone, MobiFone, TikTok, Roblox, Steam. Báo nhầm 210 → 211 / 10.057 (thêm tiktokio.com).
+  Chưa thêm EVN, GHN, Tiki, MSB: tên quá ngắn, dễ báo nhầm. `CACHE_VERSION` v14.
+- **Trên Render, Safe Browsing không chạy** (trang thử của Google không bị bắt, ở máy thì bắt được): nhiều khả năng thiếu `PHISHGUARD_SAFE_BROWSING_KEY`.
+- Test extension với backend ở máy: 44/44. Chạy với Render có lúc trượt 1 test (mỗi lần một test khác) do phản hồi chậm.
 - Còn lại: push + deploy bản này, chạy `scripts.seed`.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.

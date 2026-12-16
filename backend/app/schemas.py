@@ -19,6 +19,8 @@ class AnalyzeRequest(BaseModel):
     external_link_count: int = 0
     # Đoạn văn bản hiển thị trên trang (Extension cắt sẵn), dùng cho Gemini
     text_snippet: str = Field(default="", max_length=4000)
+    # Từ khóa cờ bạc extension tự dò trong trang (chỉ gửi từ khớp, không gửi nội dung trang).
+    gambling_words: list[str] = Field(default_factory=list, max_length=50)
     # Nguồn của URL: trang đang mở, link quét từ mã QR (quishing), hay link do
     # người dùng dán vào trang web. Chỉ dùng để thống kê.
     kind: Literal["page", "qr", "manual"] = "page"

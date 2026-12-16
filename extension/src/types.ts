@@ -8,6 +8,7 @@ export interface PageInfo {
   linkCount: number;
   externalLinkCount: number;
   textSnippet: string; // chữ hiển thị trên trang (đã cắt ngắn), cho Gemini đọc
+  gamblingWords?: string[]; // từ khóa cờ bạc dò được trong trang (chỉ từ khớp, không phải nội dung trang)
   kind?: "page" | "qr" | "manual"; // trang đang mở hay link quét từ mã QR
   collectedAt: number;
 }

@@ -6,7 +6,7 @@ Chạy sau khi sửa BRANDS / USER_CONTENT / BRAND_SUFFIXES:  python -m scripts.
 import json
 from pathlib import Path
 
-from app.heuristics import BRAND_SUFFIXES, BRANDS, SHORT_BRAND, USER_CONTENT
+from app.heuristics import BRAND_SUFFIXES, BRANDS, GAMBLING_HOST, GAMBLING_REASON, GAMBLING_WORDS, NOT_GAMBLING, SHORT_BRAND, USER_CONTENT
 
 OUT = Path(__file__).resolve().parents[2] / "extension" / "src" / "brands.json"
 
@@ -14,7 +14,9 @@ OUT = Path(__file__).resolve().parents[2] / "extension" / "src" / "brands.json"
 def data() -> dict:
     return {"_note": "Sinh từ backend/app/heuristics.py bằng: python -m scripts.export_brands. Đừng sửa tay.",
             "brands": BRANDS, "userContent": USER_CONTENT, "shortBrand": SHORT_BRAND,
-            "brandSuffixes": list(BRAND_SUFFIXES)}
+            "brandSuffixes": list(BRAND_SUFFIXES),
+            "gamblingWords": list(GAMBLING_WORDS), "gamblingHost": GAMBLING_HOST, "notGambling": NOT_GAMBLING,
+            "gamblingReason": GAMBLING_REASON}
 
 
 if __name__ == "__main__":

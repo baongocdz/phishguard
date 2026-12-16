@@ -2,6 +2,7 @@ import re
 import unicodedata
 
 from .domains import is_ip, is_lan_host
+from .popular import is_popular
 from .schemas import AnalyzeRequest, AnalyzeResponse, Signal
 
 
@@ -76,6 +77,19 @@ BRANDS: dict[str, list[str]] = {
     "sacombank": ["sacombank.com", "sacombank.com.vn", "isacombank.com.vn"],
     "momo": ["momo.vn"],
     "garena": ["garena.vn", "garena.com", "garenanow.com"],
+    "vpbank": ["vpbank.com.vn", "vpbanks.com.vn"],
+    "hdbank": ["hdbank.com.vn", "hdbank.vn"],
+    "vnpay": ["vnpay.vn", "vnpayment.vn"],
+    "vneid": ["vneid.gov.vn"],
+    "viettel": ["viettel.vn", "viettel.com.vn", "vietteltelecom.vn", "viettelpost.vn", "viettelpost.com.vn", "viettelmoney.vn",
+                "viettelpay.vn", "viettelstore.vn", "viettelidc.com.vn"],
+    "vinaphone": ["vinaphone.com.vn"],
+    "mobifone": ["mobifone.vn", "mobifone.com.vn"],
+    "tiktok": ["tiktok.com", "tiktokshop.com", "tiktokv.com", "tiktokv.eu", "tiktokv.us", "tiktokw.eu", "tiktokw.us",
+               "tiktokcdn.com", "tiktokcdn-eu.com", "tiktokcdn-us.com", "tiktokrow-cdn.com", "tiktok-row.net", "tiktoklb.eu",
+               "tiktokpangle.us", "tiktokpangle-b.us", "tiktokpangle-cdn-us.com", "tiktok-minis.us", "tiktokglobalshopv.com"],
+    "roblox": ["roblox.com", "roblox.net", "rbxcdn.com", "robloxlabs.com"],
+    "steamcommunity": ["steamcommunity.com", "steampowered.com", "steamstatic.com"],
 }
 
 # Thuộc hãng lớn nhưng NỘI DUNG DO NGƯỜI DÙNG TỰ TẠO: ai cũng dựng được trang lừa đảo trên đó (Google Sites/Forms,
@@ -115,8 +129,34 @@ GAMBLING_WORDS = {  # chữ đã bỏ dấu -> chữ hiển thị trong lý do
     "nha cai": "nhà cái", "ca cuoc": "cá cược", "ca do": "cá độ", "casino": "casino", "no hu": "nổ hũ",
     "tai xiu": "tài xỉu", "game bai": "game bài", "ban ca": "bắn cá", "xoc dia": "xóc đĩa", "lo de": "lô đề",
     "baccarat": "baccarat", "roulette": "roulette", "sportsbook": "sportsbook", "slot game": "slot game",
+    "da ga": "đá gà", "game doi thuong": "game đổi thưởng", "danh bai": "đánh bài", "quay hu": "quay hũ",
+    "cuoc the thao": "cược thể thao", "nap rut": "nạp rút", "rong ho": "rồng hổ", "jackpot": "jackpot", "poker": "poker",
+    "slots": "slots",
 }
 GAMBLING_RE = re.compile(r"\b(" + "|".join(GAMBLING_WORDS) + r")\b")
+
+
+GAMBLING_REASON = "Trang cờ bạc / cá cược trực tuyến (bất hợp pháp tại Việt Nam, hay lừa nạp tiền)"
+MIN_PAGE_WORDS = 4  # chữ trong cả trang (extension tự dò): cần nhiều từ hơn tiêu đề, vì bài báo cũng nhắc vài từ
+
+# Tên miền nhà cái: nhà cái đổi tên miền liên tục (new88a.com, new88.vip...) nên so theo TÊN, không theo địa chỉ cụ thể.
+# So trên từng cụm của tên miền (tách theo . và -). Cú pháp phải chạy được cả ở JavaScript (extension dùng chung).
+_BOOKIES = ("new88|net88|yo88|hi88|jun88|fb88|fun88|w88|m88|vn88|ae88|ae888|sv88|sv388|bong88|qh88|lixi88|tk88|xin88|j88|bet88|mu88|"
+            "ee88|sky88|hello88|uk88|88vin|88clb|789club|33win|win79|vin777|go88|68gamebai|kubet|f8bet|shbet|okvip|mb66|nohu90|123b|"
+            "dafabet|oxbet|debet|sunwin|hitclub|b52club|rikvip|iwinclub|manclub|nhatvip|cwin|1xbet|bet365|stake|bk8")
+GAMBLING_HOST = (
+    rf"^(?:link|vao|dangky|tai|app|nhacai)?(?:{_BOOKIES})(?:\d{{1,3}}|[a-z]|vip|club|casino|bet|link|app|win|vn|com|pro|top|online|vietnam)?$"
+    r"|^\d{1,3}[a-z]{0,2}bet\d{0,3}$|^[a-z]{1,6}bet\d{2,4}$"            # 789bet, 8xbet, abc + bet88
+    r"|nhacai|taixiu|xocdia|gamebai|casino|^nohu(?:\d|$)|danhbai(?!hat)|cacuoc(?!thi|song|hop)")
+GAMBLING_HOST_RE = re.compile(GAMBLING_HOST)
+NOT_GAMBLING = ["casino.fr", "groupe-casino.fr"]  # chuỗi siêu thị Casino của Pháp
+
+
+def gambling_host(host: str) -> str | None:
+    """Cụm trong tên miền giống nhà cái (không xét đuôi .com/.vn), hoặc None."""
+    if _is_official(host, NOT_GAMBLING):
+        return None
+    return next((t for t in re.split(r"[.-]", host.rsplit(".", 1)[0]) if GAMBLING_HOST_RE.search(t)), None)
 
 
 def strip_accents(text: str) -> str:
@@ -145,7 +185,7 @@ HOMOGLYPHS = [("rn", "m"), ("vv", "w")]
 # Từ thông dụng / thương hiệu thật chỉ cách tên thương hiệu 1 ký tự: cloud.mongodb.com không phải nhái "icloud",
 # finance.gov.au không nhái "binance", vpbank.com.vn / otpbank.com.ua không nhái "tpbank". Rà trên 134.792 tên miền
 # hợp lệ của PhiUSIIL.
-LOOKALIKE_WORDS = {"cloud", "finance", "vpbank", "otpbank", "arena"}
+LOOKALIKE_WORDS = {"cloud", "finance", "vpbank", "otpbank", "arena", "tpbank"}
 
 
 def _edit_distance(a: str, b: str, limit: int) -> int:
@@ -245,10 +285,13 @@ def run_heuristics(req: AnalyzeRequest) -> AnalyzeResponse:
             t.add(0.2, "Tên miền chứa từ ngữ dụ đăng nhập/xác minh.")
 
     # Nội dung: trang cờ bạc (≥ 2 từ khóa trong tiêu đề, hoặc ≥ 3 trong tiêu đề + chữ trên trang).
+    # Extension mới còn tự dò cả trang và gửi danh sách từ khớp; trang phổ biến (báo, mạng xã hội) thì không xét phần này.
     in_title, in_page = gambling_words(req.title, req.text_snippet)
-    if len(in_title) >= 2 or len(in_page) >= 3:
-        t.add(0.35, "Trang cờ bạc / cá cược trực tuyến (bất hợp pháp tại Việt Nam, hay lừa nạp tiền): "
-                    + ", ".join(GAMBLING_WORDS[w] for w in sorted(in_page)[:4]) + ".")
+    scanned = in_page | (set(req.gambling_words) & GAMBLING_WORDS.keys())
+    bookie = None if is_ip(host) else gambling_host(host)
+    if bookie or len(in_title) >= 2 or len(in_page) >= 3 or (len(scanned) >= MIN_PAGE_WORDS and not is_popular(host)):
+        found = ([f"tên miền '{bookie}'"] if bookie else []) + [GAMBLING_WORDS[w] for w in sorted(scanned)[:4]]
+        t.add(0.35, f"{GAMBLING_REASON}: {', '.join(found)}.")
 
     score = t.score
     verdict = verdict_of(score)

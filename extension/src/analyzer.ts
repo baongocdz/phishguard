@@ -68,6 +68,18 @@ function brandInToken(token: string, brand: string): boolean {
   return brand.length >= brandData.shortBrand || !rest || /^\d+$/.test(rest) || BRAND_SUFFIXES.some((x) => rest.startsWith(x));
 }
 
+/** Từ khóa cờ bạc có trong đoạn chữ (so sau khi bỏ dấu). Chạy tại máy, không gửi đoạn chữ đi đâu. */
+export function gamblingWords(text: string): string[] {
+  const plain = text.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+  return brandData.gamblingWords.filter((w) => new RegExp(`\\b${w}\\b`).test(plain));
+}
+
+const GAMBLING_HOST = new RegExp(brandData.gamblingHost);
+function gamblingHost(host: string): string | undefined {
+  if (isOfficial(host, brandData.notGambling)) return undefined;
+  return host.split(".").slice(0, -1).join(".").split(/[.-]/).find((t) => GAMBLING_HOST.test(t));
+}
+
 function isOfficial(host: string, domains: string[]): boolean {
   return domains.some((d) => host === d || host.endsWith("." + d));
 }
@@ -77,7 +89,7 @@ const HOMOGLYPHS: [string, string][] = [["rn", "m"], ["vv", "w"]];
 
 // Từ thông dụng / thương hiệu thật chỉ cách tên thương hiệu 1 ký tự (cloud ~ icloud, finance ~ binance,
 // vpbank ~ tpbank). Giữ giống LOOKALIKE_WORDS trong backend/app/heuristics.py.
-const LOOKALIKE_WORDS = new Set(["cloud", "finance", "vpbank", "otpbank", "arena"]);
+const LOOKALIKE_WORDS = new Set(["cloud", "finance", "vpbank", "otpbank", "arena", "tpbank"]);
 
 function editDistance(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
@@ -164,6 +176,11 @@ export async function analyzeLocal(info: Pick<PageInfo, "url" | "hostname" | "pr
     if (parts.some((t) => LURE_WORDS.some((w) => t.includes(w)))) {
       score += 0.2;
       reasons.push("Tên miền chứa từ ngữ dụ đăng nhập/xác minh.");
+    }
+    const bookie = gamblingHost(host);
+    if (bookie) {
+      score += 0.35;
+      reasons.push(`${brandData.gamblingReason}: tên miền '${bookie}'.`);
     }
   }
 

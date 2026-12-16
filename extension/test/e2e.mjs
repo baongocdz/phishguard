@@ -35,6 +35,10 @@ const PAGES = {
   "/hover.html": `<!doctype html><meta charset="utf-8"><body style="padding:40px">
     <a id="bad" href="https://secure-vietcombank-xacminh.top/login">Đăng nhập ngân hàng</a><br><br>
     <a id="good" href="https://vnexpress.net/">Đọc báo</a></body>`,
+  "/gambling.html": `<!doctype html><meta charset="utf-8"><title>Trang chủ</title><body><div id="app"></div><script>
+    setTimeout(() => { app.textContent = "Nhà cái uy tín: Nổ hũ, Bắn cá, Tài xỉu, Đá gà, Nạp rút 24/7"; }, 1500);</script></body>`,
+  "/gambling-news.html": `<!doctype html><meta charset="utf-8"><meta property="og:type" content="article"><title>Tin pháp luật</title>
+    <body><p>Công an triệt phá nhà cái tổ chức nổ hũ, bắn cá, tài xỉu, đá gà qua mạng.</p></body>`,
   "/clean.html": `<!doctype html><meta charset="utf-8"><title>Trang thường</title><body><p>Xin chào</p></body>`,
   // Kiểu web phim lậu, nhưng mạng quảng cáo KHÔNG có trong danh sách (trang mở ở localhost, trang đích ở "web" khác: 127.0.0.1;
   // không đặt trang nguồn ở 127.0.0.1 vì banner "đáng ngờ" (địa chỉ IP) sẽ che nút).
@@ -145,6 +149,20 @@ await test("Trang bình thường → không có banner", async () => {
   const has = await page.evaluate(() => !!document.getElementById("phishguard-banner-host"));
   if (has) throw new Error("trang thường mà vẫn hiện banner");
   return "không có banner";
+});
+
+await test("Trang nhà cái dựng nội dung trễ, không có form → cảnh báo cờ bạc", async () => {
+  await page.goto(`${SAFE}/gambling.html`);
+  const text = await waitFor(() => page.evaluate(() =>
+    document.getElementById("phishguard-banner-host")?.shadowRoot?.textContent), 20000);
+  if (!text.includes("cờ bạc")) throw new Error(text);
+  return text.slice(-80);
+});
+
+await test("Bài báo về triệt phá cờ bạc → không cảnh báo", async () => {
+  await page.goto(`${SAFE}/gambling-news.html`);
+  await sleep(7000);
+  if (await page.evaluate(() => !!document.getElementById("phishguard-banner-host"))) throw new Error("báo nhầm bài báo");
 });
 
 await test("Rê chuột vào link giả → tooltip cảnh báo", async () => {

@@ -11,7 +11,7 @@ from .domains import cache_key, candidate_domains, is_lan_host
 from .gemini_client import GeminiOutput
 from .email_rules import DOMAIN_IN_TEXT, _domain_of, is_official_and_clean, run_email_rules
 from . import domain_age, ml, safebrowsing, shortlinks, text_ml, url_model
-from .heuristics import BRANDS, USER_CONTENT, is_trusted_host, run_heuristics, verdict_of
+from .heuristics import BRANDS, GAMBLING_REASON, USER_CONTENT, is_trusted_host, run_heuristics, verdict_of
 from .popular import is_popular
 from .schemas import (AnalyzeRequest, AnalyzeResponse, EmailRequest, PredictUrlResponse, ReportRequest,
                       Signal)
@@ -21,7 +21,7 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v12"
+CACHE_VERSION = "v14"
 
 
 # Đuôi chỉ cơ quan nhà nước / trường học mới đăng ký được (VNNIC cấp có kiểm tra): mô hình học máy học từ tên miền
@@ -205,10 +205,14 @@ async def _analyze(db, req: AnalyzeRequest) -> AnalyzeResponse:
             breakdown=[Signal(layer="list", label=f"Danh sách tin cậy: {white['domain']}", points=0.0)],
         )
 
+    # Dán link thì chỉ thấy tên miền; mở trang mới thấy chữ cờ bạc → kết quả cũ chưa có dấu hiệu này thì chấm lại.
+    def gambling(result: AnalyzeResponse) -> bool:
+        return any(r.startswith(GAMBLING_REASON) for r in result.reasons)
     if cached:
         result = AnalyzeResponse(**cached["result"])
-        result.source = "cache"
-        return result
+        if gambling(result) or not gambling(run_heuristics(req)):
+            result.source = "cache"
+            return result
 
     # Danh sách trang độc hại của Google (chỉ hỏi khi chưa có trong cache).
     threat = await safebrowsing.check(req.url)

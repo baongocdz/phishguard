@@ -1,4 +1,4 @@
-import { analyzeLocal } from "./analyzer";
+import { analyzeLocal, gamblingWords } from "./analyzer";
 import type { AnalysisResult, ExtMessage, PageInfo } from "./types";
 
 function collectPageInfo(): PageInfo {
@@ -28,6 +28,7 @@ function collectPageInfo(): PageInfo {
     textSnippet: (formCount > 0 || hasPasswordField) && !PRIVATE_APPS.has(location.hostname)
       ? visibleText(TEXT_LIMIT)
       : "",
+    gamblingWords: scanGambling(),
     collectedAt: Date.now(),
   };
 }
@@ -42,6 +43,14 @@ const PRIVATE_APPS = new Set([
 
 function visibleText(limit: number): string {
   return (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+}
+
+/** Dò từ khóa cờ bạc ngay trong trang. Bỏ qua thư/tin nhắn và bài báo (báo viết về triệt phá cờ bạc cũng có các từ này). */
+function scanGambling(): string[] {
+  if (PRIVATE_APPS.has(location.hostname)) return [];
+  if (document.querySelector("meta[property='og:type']")?.getAttribute("content")?.startsWith("article")) return [];
+  const alts = Array.from(document.images).slice(0, 200).map((i) => i.alt).join(" | "); // menu nhà cái hay là ảnh
+  return gamblingWords(`${document.title} | ${visibleText(30000)} | ${alts}`);
 }
 
 const HOST_ID = "phishguard-banner-host";
@@ -103,6 +112,15 @@ const message: ExtMessage = { type: "PAGE_INFO", payload: collectPageInfo() };
 chrome.runtime.sendMessage(message).catch(() => {
   /* service worker có thể chưa sẵn sàng; bỏ qua ở bản đầu */
 });
+
+// Trang nhà cái thường dựng nội dung bằng JavaScript sau khi tải: dò lại một lần, thấy thêm đủ từ khóa thì mới chấm lại.
+const MIN_GAMBLING_WORDS = 4; // giống MIN_PAGE_WORDS trong backend/app/heuristics.py
+if (window === window.top && (message.payload.gamblingWords?.length ?? 0) < MIN_GAMBLING_WORDS) {
+  setTimeout(() => {
+    if (scanGambling().length < MIN_GAMBLING_WORDS) return;
+    chrome.runtime.sendMessage({ type: "PAGE_INFO", payload: collectPageInfo() } satisfies ExtMessage).catch(() => {});
+  }, 4000);
+}
 
 // ---------- Rê chuột vào link: cảnh báo trước khi bấm ----------
 // Chấm bằng bộ luật cục bộ (không gửi gì lên máy chủ) nên nhanh và riêng tư.

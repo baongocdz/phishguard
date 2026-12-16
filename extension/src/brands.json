@@ -204,6 +204,70 @@
       "garena.vn",
       "garena.com",
       "garenanow.com"
+    ],
+    "vpbank": [
+      "vpbank.com.vn",
+      "vpbanks.com.vn"
+    ],
+    "hdbank": [
+      "hdbank.com.vn",
+      "hdbank.vn"
+    ],
+    "vnpay": [
+      "vnpay.vn",
+      "vnpayment.vn"
+    ],
+    "vneid": [
+      "vneid.gov.vn"
+    ],
+    "viettel": [
+      "viettel.vn",
+      "viettel.com.vn",
+      "vietteltelecom.vn",
+      "viettelpost.vn",
+      "viettelpost.com.vn",
+      "viettelmoney.vn",
+      "viettelpay.vn",
+      "viettelstore.vn",
+      "viettelidc.com.vn"
+    ],
+    "vinaphone": [
+      "vinaphone.com.vn"
+    ],
+    "mobifone": [
+      "mobifone.vn",
+      "mobifone.com.vn"
+    ],
+    "tiktok": [
+      "tiktok.com",
+      "tiktokshop.com",
+      "tiktokv.com",
+      "tiktokv.eu",
+      "tiktokv.us",
+      "tiktokw.eu",
+      "tiktokw.us",
+      "tiktokcdn.com",
+      "tiktokcdn-eu.com",
+      "tiktokcdn-us.com",
+      "tiktokrow-cdn.com",
+      "tiktok-row.net",
+      "tiktoklb.eu",
+      "tiktokpangle.us",
+      "tiktokpangle-b.us",
+      "tiktokpangle-cdn-us.com",
+      "tiktok-minis.us",
+      "tiktokglobalshopv.com"
+    ],
+    "roblox": [
+      "roblox.com",
+      "roblox.net",
+      "rbxcdn.com",
+      "robloxlabs.com"
+    ],
+    "steamcommunity": [
+      "steamcommunity.com",
+      "steampowered.com",
+      "steamstatic.com"
     ]
   },
   "userContent": [
@@ -258,5 +322,37 @@
     "reward",
     "hoantien",
     "refund"
-  ]
+  ],
+  "gamblingWords": [
+    "nha cai",
+    "ca cuoc",
+    "ca do",
+    "casino",
+    "no hu",
+    "tai xiu",
+    "game bai",
+    "ban ca",
+    "xoc dia",
+    "lo de",
+    "baccarat",
+    "roulette",
+    "sportsbook",
+    "slot game",
+    "da ga",
+    "game doi thuong",
+    "danh bai",
+    "quay hu",
+    "cuoc the thao",
+    "nap rut",
+    "rong ho",
+    "jackpot",
+    "poker",
+    "slots"
+  ],
+  "gamblingHost": "^(?:link|vao|dangky|tai|app|nhacai)?(?:new88|net88|yo88|hi88|jun88|fb88|fun88|w88|m88|vn88|ae88|ae888|sv88|sv388|bong88|qh88|lixi88|tk88|xin88|j88|bet88|mu88|ee88|sky88|hello88|uk88|88vin|88clb|789club|33win|win79|vin777|go88|68gamebai|kubet|f8bet|shbet|okvip|mb66|nohu90|123b|dafabet|oxbet|debet|sunwin|hitclub|b52club|rikvip|iwinclub|manclub|nhatvip|cwin|1xbet|bet365|stake|bk8)(?:\\d{1,3}|[a-z]|vip|club|casino|bet|link|app|win|vn|com|pro|top|online|vietnam)?$|^\\d{1,3}[a-z]{0,2}bet\\d{0,3}$|^[a-z]{1,6}bet\\d{2,4}$|nhacai|taixiu|xocdia|gamebai|casino|^nohu(?:\\d|$)|danhbai(?!hat)|cacuoc(?!thi|song|hop)",
+  "notGambling": [
+    "casino.fr",
+    "groupe-casino.fr"
+  ],
+  "gamblingReason": "Trang cờ bạc / cá cược trực tuyến (bất hợp pháp tại Việt Nam, hay lừa nạp tiền)"
 }

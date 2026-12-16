@@ -233,9 +233,11 @@ def test_game_gift_lure_gets_warning(model):
 
 @pytest.mark.parametrize("host, flagged", [
     ("galena.vn", True), ("nhanskin-garena.vn", True), ("garena-quatang.com", True),
+    ("tiktok-shop-vn.com", True), ("viettel-khuyenmai.com", True), ("vneid-gov.top", True), ("vpbank-online.com", True),
+    ("tpbank.vn", False), ("tpb.vn", False), ("shop.tiktok.com", False), ("viettelpost.com.vn", False), ("vneid.gov.vn", False),
     ("garena.vn", False), ("lienquan.garena.vn", False), ("ff.garena.com", False), ("arena.ai", False),
 ])
-def test_garena(host, flagged):
+def test_more_vietnamese_brands(host, flagged):
     from app.heuristics import run_heuristics
     from app.schemas import AnalyzeRequest
     r = run_heuristics(AnalyzeRequest(url=f"https://{host}/", hostname=host, protocol="https:"))

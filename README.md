@@ -12,6 +12,7 @@ Hệ thống phát hiện lừa đảo trực tuyến: **trang web giả mạo (
 | **Trang web kiểm tra** (`/`) | Kiểm tra link, mã QR (ảnh hoặc **camera điện thoại**), email (dán hoặc `.eml`), tin nhắn — không cần cài extension; cài được như ứng dụng (PWA) |
 | **Dashboard quản trị** (`/dashboard`) | Biểu đồ thống kê, cảnh báo gần đây, duyệt báo cáo người dùng, quản lý danh sách đen/trắng |
 | **Đánh giá + ML** ([`backend/eval/`](backend/eval/)) | 2 mô hình tự huấn luyện: tên miền (219 nghìn tên miền, AUC 0.914) và email/tin nhắn (20 nghìn văn bản, F1 0.966) |
+| **Trợ lý chat AI** (`/chat`) | Qwen3-4B tinh chỉnh bằng QLoRA, chạy trên máy cá nhân (LM Studio) và nối với Render qua Cloudflare Tunnel: bấm đúp [`chay_ai.bat`](chay_ai.bat). Máy tắt thì Gemini trả lời thay. Hạn chế và cách chặn bịa thông tin: [`docs/BAO_CAO_AO_GIAC.md`](docs/BAO_CAO_AO_GIAC.md) |
 | **Trang giới thiệu** (`/about`) | Kiến trúc, luồng phát hiện, kết quả đánh giá — dùng để trình bày |
 
 Bản chạy thật: https://phishguard-backend-g3w0.onrender.com (trang kiểm tra) ·
@@ -27,7 +28,7 @@ Extension / Trang web ──► POST /analyze, /analyze-email ──► Backend 
    3. Cache 24 giờ   ─► trả kết quả cũ                        │   (whitelist, blacklist, cache,
    4. Bộ luật (giả mạo thương hiệu, đuôi tên miền rẻ,         │    events, reports)
       từ khóa dụ dỗ, IP, punycode, HTTP + mật khẩu...)        │
-   5. Mô hình học máy (n-gram ký tự, cộng tối đa 0.3 điểm)    │
+   5. Mô hình học máy (XGBoost, cộng tối đa 0.3 điểm)         │
    6. Gemini đọc nội dung trang/email khi còn nghi ngờ ───────┴── Google Gemini (flash-lite)
       → kết luận nghiêm trọng hơn thắng (chống prompt injection)
 ```
@@ -44,6 +45,9 @@ Trên tập test 43.808 tên miền của PhiUSIIL (chi tiết, biểu đồ ROC
 | Chỉ bộ luật | 0.975 | 0.028 | 0.054 | 0.0% |
 | Chỉ ML (n-gram) | 0.882 | 0.758 | 0.816 | 6.3% |
 | **Luật + ML (cách backend dùng)** | **0.986** | **0.641** | **0.776** | **0.6%** |
+
+Bảng trên dùng mô hình tên miền đời đầu. Bản đang chạy dùng XGBoost: luật + XGBoost đạt Precision 0.991, Recall 0.656, F1 0.790,
+FPR 0.4% ([`URL_MODEL_REPORT.md`](backend/eval/results/URL_MODEL_REPORT.md)).
 
 Trên mẫu 59 tên miền, ML đạt độ chính xác ngang Gemini (0.797) nhưng nhanh hơn ~80.000 lần
 (0.033 ms so với 2.6 s) và không tốn phí — vì vậy Gemini chỉ được gọi khi thật sự cần.
