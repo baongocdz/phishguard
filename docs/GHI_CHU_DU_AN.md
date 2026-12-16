@@ -539,6 +539,8 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
   key sai nghỉ 1 giờ, rồi tự sang key sau; `/health` cho biết còn mấy key dùng được. Hạn mức tính theo **project**: key cùng project không thêm lượt.
 - Không lưu lịch sử chat vào MongoDB (người dùng hay kể chuyện riêng tư).
 - **Sự cố 16/12/2026 (9h):** Cloudflare quick tunnel nối được nhưng địa chỉ `*.trycloudflare.com` không được tạo (thử 4 lần, có lần chờ hơn 4 phút,
-  DNS của chính Cloudflare trả lời "không tồn tại", trang trạng thái của họ không báo lỗi tunnel). Chưa thử gọi được qua internet. Đang cân nhắc ngrok.
-- Còn lại: thử tunnel thật, gộp vào `main`, đặt biến môi trường trên Render, deploy.
+  DNS của chính Cloudflare trả lời "không tồn tại", trang trạng thái của họ không báo lỗi tunnel). Chiều 16/12 thử lại thì **chạy được ngay**, không sửa gì: lỗi tạm thời phía Cloudflare, không cần ngrok.
+- **Đã thử qua internet (16/12/2026):** backend ở máy gọi `/chat` qua địa chỉ tunnel, 3/3 câu do mô hình fine-tune trả lời (`source = phishguard`), 6–10 giây/câu.
+- **Gộp vào `main`:** `main` (a3ea615) và `ai-features` xung đột ở 6 file, nhưng `ai-features` đã có đủ nội dung của `main` → giữ nguyên bên `ai-features`.
+- Còn lại: gộp vào `main`, đặt biến môi trường trên Render, deploy, chạy `scripts.seed`, thử trên web thật.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.
