@@ -104,6 +104,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     source: Literal["phishguard", "gemini"]  # mô hình tự fine-tune, hay Gemini dự phòng
+    # Kết luận mà câu trả lời dựa vào (khi có `url`), để extension báo nếu khác kết quả đang hiện trên popup.
+    verdict: Literal["safe", "suspicious", "phishing"] | None = None
 
 
 class ReportRequest(BaseModel):

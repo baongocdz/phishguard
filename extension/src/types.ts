@@ -31,6 +31,13 @@ export interface AnalysisResult {
   breakdown?: { layer: string; label: string; points: number }[]; // mỗi lớp góp bao nhiêu điểm
 }
 
+/** Câu trả lời của trợ lý AI (POST /chat). */
+export interface ChatAnswer {
+  reply: string;
+  source: "phishguard" | "gemini";
+  verdict?: Verdict | null; // kết luận mà máy chủ dùng để giải thích
+}
+
 /** Một dòng trong lịch sử cảnh báo (lưu ở chrome.storage.local, không gửi đi). */
 export interface HistoryItem {
   url: string;

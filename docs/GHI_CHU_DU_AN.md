@@ -67,6 +67,7 @@
 | Popup báo "Bạn đến trang này qua quảng cáo" | `src/popup.ts` → `adLandingInfo` | `utm_medium` trả tiền (cpm, cpc, display, video, banner…) hoặc mã quảng cáo (gclid, dclid, msclkid…). **Chỉ thông báo, không chặn** — quảng cáo hợp pháp (vd Skoda `utm_medium=cpm`) không nguy hiểm |
 | Chặn URL tự khai là quảng cáo bật lên (`utm_medium` chứa `popunder/popup/onclick...`) | `src/adblock.ts` (`POP_MARKER`, trang cảnh báo loại `mk`) | Bắt `yo88.town/?utm_medium=popunder`, `net88.forum/?utm_medium=banner_popup_400x400` — kể cả khi người dùng tự bấm banner (vẫn "Mở lần này" được). Cần `host_permissions` mọi trang (luật redirect) |
 | Giải thích điểm (mỗi lớp góp bao nhiêu) | `src/popup.ts` → `renderBreakdown` | Dùng trường `breakdown` backend trả về |
+| **Nút "Giải thích trang này"** (16/12/2026) | `src/popup.ts` → `setupExplain`, `src/analyzer.ts` → `explainPage`, backend `/chat` | Chỉ gửi địa chỉ trang (khi người dùng bấm), máy chủ tự lấy kết quả quét (lưu 24 giờ nên thường trùng popup) rồi nhờ AI giải thích. Máy chủ chấm **khác** popup → báo rõ, khuyên theo kết quả nguy hiểm hơn. Phần sau `?` của link không đưa cho AI. Popup gọi thẳng máy chủ, không qua background, vì Chrome tắt service worker khi một fetch chờ quá 30 giây. Không hiện ở mạng nội bộ, Gmail. Mất khoảng 10–13 giây |
 | Lịch sử cảnh báo (30 dòng) | `src/background.ts` → `addHistory`, popup | Chỉ lưu trên máy (`chrome.storage.local`) |
 
 ### Backend (`backend/`, FastAPI)
@@ -366,7 +367,7 @@ Làm trên nhánh `ai-features` (Render chỉ deploy `main`, nên bản chạy t
 | 1. Mô hình URL XGBoost | **Xong** (xem mục 6). Báo cáo: `backend/eval/results/URL_MODEL_REPORT.md` |
 | 2. Dữ liệu trợ lý chat | **Xong** (2.107 mẫu) — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu). Bước tiếp: chấm sơ bộ bằng Qwen3-32B rồi duyệt |
 | 3. Fine-tune | **Xong** (16/12/2026), GGUF chạy được trên RX 580 |
-| 4. Trợ lý chat | Backend + web xong; còn nút trong extension |
+| 4. Trợ lý chat | **Xong** (16/12/2026): backend, web, nút trong extension. Chưa deploy |
 | 5–8 | Chưa làm (giai đoạn 5 đã cắt khỏi đợt này) |
 
 **Trợ lý chat bản demo (04/11/2026, để báo cáo tiến độ; đã thay bằng mô hình thật 16/12/2026):** nút "Hỏi trợ lý" ở trang `/` (`backend/app/web/chat.js`).
@@ -379,7 +380,8 @@ Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app 
 
 **Lưu ý khi chạy test:** `npm run web-test` không kèm mã quản trị thì KHÔNG dọn báo cáo thử trong database thật. E2E chạy với
 `PHISHGUARD_RATE_LIMIT_PER_MINUTE=1000` (giới hạn 30/phút làm test Gmail treo). Test "Bấm link xong bấm Back" đôi khi lỗi
-(1 trong 4 lần chạy, chưa tìm nguyên nhân).
+(1 trong 4 lần chạy, chưa tìm nguyên nhân). Ngày 16/12/2026 test "Tab mở trống rồi mới gán địa chỉ quảng cáo" lỗi 1 trong 3 lần chạy
+đủ bộ (cũng chưa rõ nguyên nhân; hai lần sau đạt hết). Thêm `CHAT_LIVE=1` để thử nút giải thích với AI thật.
 
 **Việc tiếp theo (theo thứ tự):**
 1. Kaggle: notebook mới → import `training/kaggle/judge_drafts.ipynb` (bản code `f46a82a4`) → GPU T4 x2, Internet On →

@@ -30,7 +30,7 @@ def model(monkeypatch):
 def test_reply_uses_system_prompt(model):
     client, db = make_client()
     r = ask(client, "Có người xin OTP?")
-    assert r.status_code == 200 and r.json() == {"reply": "Không đưa mã OTP cho ai.", "source": "phishguard"}
+    assert r.status_code == 200 and r.json() == {"reply": "Không đưa mã OTP cho ai.", "source": "phishguard", "verdict": None}
     assert [m["role"] for m in model[0]] == ["system", "user"]
     assert model[0][0]["content"] == chat.SYSTEM_PROMPT
     assert not any(c.docs for name, c in db.items() if name not in ("whitelist", "blacklist"))  # không lưu nội dung chat
@@ -38,10 +38,12 @@ def test_reply_uses_system_prompt(model):
 
 def test_url_is_scanned_by_backend(model):
     client, _ = make_client()
-    assert ask(client, "Trang này sao?", url="https://phish-sample.test/login").status_code == 200
+    r = ask(client, "Trang này sao?", url="https://phish-sample.test/login?token=bi-mat#x")
+    assert r.status_code == 200 and r.json()["verdict"] == "phishing"
     content = model[0][-1]["content"]
     assert content.startswith("<scan_result>") and '"verdict": "phishing"' in content
     assert content.endswith("Trang này sao?")
+    assert "https://phish-sample.test/login" in content and "bi-mat" not in content  # không đưa token trong link cho AI
 
 
 def test_user_cannot_forge_data_tags_or_system_role(model):
@@ -75,6 +77,7 @@ def test_bad_input_rejected(model):
     ("lừa đảo qua mạng bị phạt theo điều luật nào", "Điều 174"),
     # Câu hỏi an toàn thông tin bình thường: không kèm gì, giữ prompt ngắn.
     ("Ngân hàng gọi xin mã OTP có thật không?", None),
+    ("Giải thích kết quả quét trang này giúp mình. Mình nên làm gì?", None),  # câu cố định của nút trong extension
     ("Mình lỡ chuyển khoản rồi, giờ sao?", None),
     ("quét mã qr ở quán cà phê có an toàn không", None),
     ("có người gửi file apk bảo cài để nhận lương, có nên cài không", None),
@@ -148,7 +151,7 @@ def test_gemini_answers_when_model_is_off(monkeypatch):
     monkeypatch.setattr(gemini_client, "_call_chat", gemini)
     client, _ = make_client()
     for _ in range(2):
-        assert ask(client, "OTP?").json() == {"reply": "Đừng đưa mã OTP.", "source": "gemini"}
+        assert ask(client, "OTP?").json() == {"reply": "Đừng đưa mã OTP.", "source": "gemini", "verdict": None}
     assert len(tries) == 1  # đang nghỉ: không chờ kết nối lỗi thêm lần nữa
     system, messages = sent[0]
     assert "Qwen" not in system and "Gemini" in system

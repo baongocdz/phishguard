@@ -16,3 +16,6 @@ export const API_TIMEOUT_MS = 8000;
  * vừa thức dậy. Chờ 8 s như trang web thì Gemini chậm là extension bỏ cuộc trước khi server trả lời.
  */
 export const EMAIL_TIMEOUT_MS = 25000;
+
+/** Trợ lý AI: mô hình của nhóm chạy tối đa 45 s, sau đó máy chủ mới hỏi Gemini. */
+export const CHAT_TIMEOUT_MS = 70000;

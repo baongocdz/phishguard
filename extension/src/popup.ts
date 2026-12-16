@@ -1,3 +1,4 @@
+import { explainPage, isLanHost } from "./analyzer";
 import { API_BASE } from "./config";
 import { baseDomain, protectedGroup, type PwEntry } from "./pwguard-bg";
 import { loadImage, scanImage } from "./qr";
@@ -98,6 +99,41 @@ async function showEmailResult(tab: chrome.tabs.Tab): Promise<void> {
   showVerdict(stored.result);
 }
 
+// ---------- Trợ lý AI giải thích kết quả ----------
+function setupExplain(url: URL, shown: AnalysisResult): void {
+  if (isLanHost(url.hostname)) return; // địa chỉ mạng nội bộ không gửi lên máy chủ
+  const btn = $("explain") as HTMLButtonElement;
+  const box = $("explain-answer");
+  const note = (text: string, cls = "") => {
+    const small = document.createElement("small");
+    small.textContent = text;
+    small.className = cls;
+    box.append(small);
+  };
+  $("explain-box").classList.remove("hidden");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    box.className = "explain wait";
+    box.textContent = "Đang soạn câu trả lời… (thường 10–20 giây)";
+    const answer = await explainPage(url.href);
+    if (answer === null || answer === "busy") {
+      box.textContent = answer === "busy"
+        ? "Bạn hỏi hơi nhanh, đợi một phút rồi bấm lại nhé."
+        : "Trợ lý AI đang tạm nghỉ, thử lại sau nhé. Kết quả quét và các lý do ở trên vẫn dùng được.";
+      btn.disabled = false;
+      return;
+    }
+    box.className = "explain";
+    box.textContent = "";
+    if (answer.verdict && answer.verdict !== shown.verdict) {
+      note(`⚠ Máy chủ vừa chấm lại trang này là "${LABEL[answer.verdict]}", khác kết quả ở trên. Hãy theo kết quả nguy hiểm hơn.`, "differs");
+    }
+    box.append(answer.reply); // chỉ chữ, không bao giờ chèn HTML
+    note(`${answer.source === "gemini" ? "Trả lời bởi Gemini (AI của PhishGuard đang bận hoặc tắt). " : ""}AI có thể trả lời sai.`);
+    btn.classList.add("hidden");
+  });
+}
+
 // ---------- Kết quả của tab hiện tại + nút báo sai ----------
 async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
   const verdictEl = $("verdict");
@@ -130,6 +166,7 @@ async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
     return;
   }
   if (!/^https?:$/.test(url.protocol)) return;
+  setupExplain(url, result);
   const kind = result.verdict === "safe" ? "phishing" : "false_positive";
   const btn = $("report") as HTMLButtonElement;
   btn.textContent = kind === "phishing" ? "🚩 Báo trang này là lừa đảo" : "✅ Báo chặn nhầm (trang an toàn)";

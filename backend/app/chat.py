@@ -91,7 +91,8 @@ def remove_hallucinations(text: str, context: str) -> str:
 
 def scan_block(url: str, scan: AnalyzeResponse) -> str:
     """Cùng định dạng với dữ liệu train (training/chat_data/build_scan_inputs.py)."""
-    data = {"url": clean(url)[:300], "verdict": scan.verdict, "score": round(scan.score, 2),
+    # Bỏ phần sau ? và #: hay chứa mã phiên, email... mà mô hình (có lúc là Gemini) không cần để giải thích.
+    data = {"url": clean(re.split(r"[?#]", url, maxsplit=1)[0])[:300], "verdict": scan.verdict, "score": round(scan.score, 2),
             "reasons": [clean(r)[:300] for r in scan.reasons[:6]]}
     return f"<scan_result>\n{json.dumps(data, ensure_ascii=False)}\n</scan_result>\n"
 

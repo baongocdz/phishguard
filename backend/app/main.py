@@ -120,7 +120,7 @@ async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
                                                         kind="manual"))
     try:
         text, source = await chat.reply(req.messages, req.url, scan)
-        return ChatResponse(reply=text, source=source)
+        return ChatResponse(reply=text, source=source, verdict=scan.verdict if scan else None)
     except chat.ChatUnavailable:
         raise HTTPException(status_code=503, detail="Trợ lý AI đang tạm nghỉ.")
 

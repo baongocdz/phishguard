@@ -1,6 +1,6 @@
 import brandData from "./brands.json";
-import { API_BASE, API_TIMEOUT_MS, EMAIL_TIMEOUT_MS } from "./config";
-import type { AccountCheck, AnalysisResult, EmailInfo, PageInfo, ReportInfo } from "./types";
+import { API_BASE, API_TIMEOUT_MS, CHAT_TIMEOUT_MS, EMAIL_TIMEOUT_MS } from "./config";
+import type { AccountCheck, AnalysisResult, ChatAnswer, EmailInfo, PageInfo, ReportInfo } from "./types";
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
@@ -229,6 +229,19 @@ export async function analyzeUrl(raw: string, kind: "qr" | "manual"): Promise<An
     formCount: 0, hasPasswordField: false, linkCount: 0, externalLinkCount: 0,
     textSnippet: "", kind, collectedAt: Date.now(),
   });
+}
+
+/** Nhờ trợ lý AI giải thích kết quả quét. Chỉ gửi địa chỉ trang: máy chủ tự lấy kết quả của nó, không nhận kết quả
+ *  do máy khách khai. Popup gọi thẳng hàm này, KHÔNG qua background: Chrome tắt service worker khi một fetch chờ quá 30 s. */
+export async function explainPage(url: string): Promise<ChatAnswer | "busy" | null> {
+  try {
+    return await postJson<ChatAnswer>("/chat", {
+      messages: [{ role: "user", content: "Giải thích kết quả quét trang này giúp mình. Mình nên làm gì?" }],
+      url,
+    }, CHAT_TIMEOUT_MS);
+  } catch (err) {
+    return err instanceof Error && err.message === "429" ? "busy" : null;
+  }
 }
 
 /** Tra số tài khoản (từ VietQR) trong danh sách bị tố cáo. Lỗi mạng thì null. */

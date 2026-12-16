@@ -67,6 +67,10 @@ bộ lọc chặn được loại nguy hiểm nhất, còn sổ tay chỉ giúp 
 - VNeID giả: bảo gọi "tổng đài VNeID (số in trên thẻ)".
 - Đi tù mấy năm: nói "chưa có quy định cụ thể". Đã bổ sung từ khóa sau khi đo; câu trả lời hiện tại không còn sai nhưng né câu hỏi.
 
+**Thử nút "Giải thích trang này" (16/12/2026, 6 trang, mô hình fine-tune):** cả 6 câu nói đúng kết luận của máy quét, không bịa số điện thoại
+hay điều luật. Lỗi còn lại: vnexpress.net (an toàn) vẫn kèm câu "nếu đã nhập mật khẩu thì đổi ngay", thừa và trái với prompt; google.com có câu
+tối nghĩa "nếu không thấy thông tin nhạy cảm nào thì tiếp tục sử dụng".
+
 ## 6. Hạn chế của phép đo
 
 - Bộ câu nhỏ (28 + 15), mỗi câu hỏi một lần, và cố ý chọn câu dễ bịa, nên **không phải** tỉ lệ ảo giác khi dùng bình thường.

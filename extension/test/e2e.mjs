@@ -711,6 +711,78 @@ await test("Mật khẩu: bấm 'Đây là trang của tôi' → không cảnh b
   }
 });
 
+// ---------- Nút "Giải thích trang này" ----------
+// Popup mở trong tab thường thì "tab hiện tại" là chính nó → giả lập tab đang xem + kết quả quét.
+// CHAT_LIVE=1: gọi /chat thật (cần E2E_API trỏ tới backend có /chat); không thì giả lập câu trả lời.
+async function explain({ url, verdict = "phishing", status = 200, answer }) {
+  const p = await browser.newPage();
+  await p.evaluateOnNewDocument((o) => {
+    chrome.tabs.query = async () => [{ id: 1, url: o.url }];
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (m) => (m.type === "GET_RESULT"
+      ? { verdict: o.verdict, score: 0.9, reasons: ["Lý do thử"], source: "heuristic", url: o.url } : send(m));
+    if (!o.answer && o.status === 200) return;
+    const real = globalThis.fetch;
+    globalThis.fetch = async (u, opts) => {
+      if (!String(u).endsWith("/chat")) return real(u, opts);
+      globalThis.__sent = JSON.parse(opts.body);
+      return new Response(JSON.stringify(o.answer ?? {}), { status: o.status });
+    };
+  }, { url, verdict, status, answer });
+  await p.goto(`chrome-extension://${extId}/popup.html`);
+  await sleep(500);
+  const shown = await p.evaluate(() => !document.getElementById("explain-box").classList.contains("hidden"));
+  if (!shown) {
+    await p.close();
+    return { shown };
+  }
+  await p.click("#explain");
+  const r = await waitFor(() => p.evaluate(() => {
+    const box = document.getElementById("explain-answer");
+    if (box.textContent.startsWith("Đang soạn")) return null;
+    return { shown: true, text: box.textContent, html: box.innerHTML, sent: globalThis.__sent, pwned: globalThis.__pwned,
+      retry: !document.getElementById("explain").disabled };
+  }), 75000);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT, fullPage: true });
+  await p.close();
+  return r;
+}
+const PHISH_URL = "https://secure-vietcombank-xacminh.top/login";
+
+await test("Giải thích trang: hiện câu trả lời dạng chữ, ghi nguồn Gemini", async () => {
+  const r = await explain({ url: PHISH_URL,
+    answer: { reply: "Đừng nhập mật khẩu. <img src=x onerror='globalThis.__pwned=1'>", source: "gemini", verdict: "phishing" } });
+  if (r.sent?.url !== PHISH_URL || r.sent.messages.length !== 1) throw new Error(`gửi sai: ${JSON.stringify(r.sent)}`);
+  if (r.html.includes("<img") || r.pwned) throw new Error("câu trả lời bị chèn thành HTML");
+  if (!r.text.includes("Trả lời bởi Gemini") || r.text.includes("chấm lại")) throw new Error(r.text);
+});
+
+await test("Giải thích trang: máy chủ chấm khác popup → báo rõ", async () => {
+  const r = await explain({ url: PHISH_URL, answer: { reply: "Chưa thấy dấu hiệu.", source: "phishguard", verdict: "safe" } });
+  if (!r.text.includes("chấm lại") || !r.text.includes("nguy hiểm hơn")) throw new Error(r.text);
+});
+
+await test("Giải thích trang: AI tắt / hỏi nhanh → báo và cho bấm lại", async () => {
+  const off = await explain({ url: PHISH_URL, status: 503 });
+  const fast = await explain({ url: PHISH_URL, status: 429 });
+  if (!off.text.includes("tạm nghỉ") || !off.retry) throw new Error(off.text);
+  if (!fast.text.includes("hơi nhanh") || !fast.retry) throw new Error(fast.text);
+});
+
+await test("Giải thích trang: không có ở mạng nội bộ, chrome://", async () => {
+  for (const url of ["http://192.168.1.1/", "chrome://extensions/"]) {
+    if ((await explain({ url })).shown) throw new Error(`hiện nút ở ${url}`);
+  }
+});
+
+if (process.env.CHAT_LIVE) {
+  await test("Giải thích trang: hỏi AI thật", async () => {
+    const r = await explain({ url: PHISH_URL });
+    if (r.text.includes("tạm nghỉ")) throw new Error(r.text);
+    return `\n${r.text}`;
+  });
+}
+
 await test("Popup mở được, đủ các phần", async () => {
   const p = await browser.newPage();
   await p.goto(`chrome-extension://${extId}/popup.html`);
