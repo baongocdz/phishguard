@@ -7,6 +7,29 @@ import unicodedata
 
 MAX_FACTS = 3
 
+# Hỏi chung chung "dạy mình kỹ năng an toàn": dạy theo 5 bước Zero Trust. Hỏi tiếp thì sang bài 2 (xem facts_for).
+SKILLS = (r"(day|hoc|chi|huong dan|chia se|cho (minh|toi|em|tui)).{0,25}(ky nang|kien thuc|meo|cach (tu )?bao ve|bao mat|an toan)"
+          r"|(ky nang|kien thuc|meo|nguyen tac).{0,20}(an toan|bao mat|an ninh|chong lua)"
+          r"|(cach|lam sao|lam the nao|lam gi).{0,15}(khong|khoi|tranh|phong).{0,10}(bi )?lua( dao)?(?! .{0,12}(wifi|mail))")
+LESSON_1 = (
+    "Mở đầu đúng bằng câu: \"Đây là 5 bước tự bảo vệ theo tinh thần Zero Trust: không mặc định tin, luôn xác minh.\" Rồi nêu đủ 5 bước, mỗi "
+    "bước một câu có đánh số: "
+    "1. Không tin sẵn: tên hiển thị, số gọi đến, giọng nói và cả khuôn mặt trong video đều có thể giả. "
+    "2. Xác minh qua kênh khác: tự gọi số đã lưu hoặc số in trên thẻ, tự mở ứng dụng, không dùng link hay số do người lạ gửi. "
+    "3. Chỉ đưa tối thiểu: không đưa mật khẩu, mã OTP cho bất kỳ ai; không cấp quyền thừa cho ứng dụng. "
+    "4. Khóa nhiều lớp: mỗi tài khoản một mật khẩu riêng và bật xác thực hai lớp. "
+    "5. Luôn phòng trường hợp bị lộ: bật thông báo biến động số dư, sao lưu dữ liệu, biết trước cách khóa thẻ. "
+    "Cuối câu mời người dùng gõ \"tiếp đi\" để học bài 2.")
+LESSON_2 = (
+    "Đây là bài 2, KHÔNG lặp lại bài trước. Mỗi ý một câu có đánh số: "
+    "1. Gặp tin nhắn hối thúc, dọa khóa tài khoản hay báo trúng thưởng thì dừng ít nhất 5 giây, vì kẻ gian muốn bạn không kịp nghĩ. "
+    "2. Đọc tên miền từ phải sang trái: vietcombank.com.vn.abc.top là trang của abc.top. "
+    "3. Chỉ cài ứng dụng từ App Store hoặc Google Play, không cài file APK được gửi qua tin nhắn. "
+    "4. Cập nhật điện thoại và trình duyệt để vá lỗ hổng. "
+    "5. Thỉnh thoảng xem danh sách thiết bị đang đăng nhập Facebook, Google và đăng xuất thiết bị lạ. "
+    "Cuối câu mời người dùng hỏi sâu hơn về mật khẩu, wifi công cộng hoặc deepfake.")
+FOLLOW_UP = r"^(ok|uh|u|vang|da|roi)?[ ,.]*(tiep|con (gi|nua)|them|nua|bai (2|hai|tiep))"
+
 # (mẫu so khớp trên câu hỏi đã bỏ dấu, thông tin đúng). Mục đứng trước được ưu tiên.
 TOPICS: list[tuple[str, str]] = [
     # Nguồn: NIST SP 800-207 (2020), mục 2 và 2.1.
@@ -15,6 +38,26 @@ TOPICS: list[tuple[str, str]] = [
      "sẵn ai hay thiết bị nào, kiểm tra ở từng lần truy cập, chỉ cấp quyền tối thiểu. Áp dụng cho người dùng: người quen nhắn mượn tiền "
      "thì gọi lại số đã lưu để hỏi; ngân hàng hay công an gọi thì cúp máy, tự gọi số chính thức; link lạ thì kiểm tra trước khi mở; bật "
      "xác thực hai lớp; không đưa OTP cho bất kỳ ai. Không có nghĩa là nghi ngờ mọi người, mà là xác minh trước khi đưa tiền hay thông tin."),
+    (SKILLS, LESSON_1),
+    # Nguồn: NIST SP 800-63B (ưu tiên độ dài, không ép đổi định kỳ).
+    (r"(dat|tao|chon|doi|nho|luu|quan ly).{0,12}(mat khau|password|\bmk\b)|(mat khau|password).{0,15}(manh|an toan|tot|the nao|sao cho)",
+     "Mật khẩu tốt: dài là quan trọng nhất, nên từ 15 ký tự, không bắt buộc phải có ký tự đặc biệt; dễ nhất là ghép 4-5 từ không liên quan nhau; mỗi tài khoản một mật khẩu riêng; "
+     "dùng trình quản lý mật khẩu để nhớ giúp; bật thêm xác thực hai lớp. Không cần đổi định kỳ, chỉ đổi ngay khi nghi bị lộ. Không dùng "
+     "tên, ngày sinh. KHÔNG đưa mật khẩu ví dụ, vì người dùng có thể chép theo."),
+    (r"wi ?-?fi",
+     "Wifi công cộng: lướt web bình thường thì được vì phần lớn trang đã mã hóa (HTTPS). Rủi ro chính là wifi giả trùng tên quán và trang "
+     "đăng nhập giả. Nên hỏi nhân viên đúng tên wifi, dùng 4G/5G khi chuyển tiền, không bỏ qua cảnh báo chứng chỉ của trình duyệt, tắt tự "
+     "động kết nối. Trang đăng nhập wifi đòi mật khẩu Facebook, Google hay ngân hàng là đáng ngờ. Không cần đổi mật khẩu sau mỗi lần dùng "
+     "wifi, và không cần cài ứng dụng kiểm tra wifi nào."),
+    (r"deep ?-?fake|deep ?voice|(goi|cuoc goi) video|(gia|nhai|ghep).{0,6}(giong|mat\b|khuon mat)",
+     "Không nên dựa vào việc soi mắt, khớp môi hay chuyển động để phát hiện deepfake, vì AI ngày càng giống thật. Cách chắc chắn: cúp máy rồi "
+     "tự gọi lại số đã lưu từ trước; hỏi một chuyện chỉ hai người biết; gia đình hẹn trước một mật khẩu chung. Thấy mặt, nghe giọng người "
+     "thân mà đòi chuyển tiền gấp thì vẫn phải xác minh trước."),
+    (r"(nguoi (lon tuoi|gia|cao tuoi)|ong ba|bo me|ba me|cha me|phu huynh).{0,40}(lua|an toan|day|chi|bao ve|phong|tranh)"
+     r"|(day|chi|bao ve|giup).{0,15}(nguoi (lon tuoi|gia|cao tuoi)|ong ba|bo me|ba me|cha me)",
+     "Người hỏi muốn giúp người lớn tuổi trong nhà, nên xưng hô \"bạn\" với người hỏi, không gọi họ là chú hay bác. Gợi ý: thống nhất quy "
+     "tắc \"ai đòi tiền hay mã OTP thì cúp máy, gọi cho con cháu trước\"; hẹn một mật khẩu gia đình; viết số ngân hàng in trên thẻ và số "
+     "người thân ra giấy cạnh điện thoại; đặt hạn mức chuyển khoản thấp; không trách mắng để họ dám kể khi lỡ bị lừa."),
     # Nguồn: special.nhandan.vn/hieupc-du-lieu-ca-nhan; tienphong.vn post1842764 (12/05/2026).
     (r"hieu ?pc|ngo minh hieu",
      "Hiếu PC (Ngô Minh Hiếu) là chuyên gia an ninh mạng Việt Nam, đồng sáng lập dự án phi lợi nhuận Chống Lừa Đảo (chongluadao.vn). Anh "
@@ -104,10 +147,18 @@ def plain(text: str) -> str:
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
-def facts_for(question: str) -> str:
-    """Phần nối thêm vào cuối system prompt; rỗng nếu không có mục nào khớp câu hỏi."""
+def facts_for(question: str, earlier: str = "") -> str:
+    """Phần nối thêm vào cuối system prompt; rỗng nếu không có mục nào khớp câu hỏi.
+    `earlier`: câu hỏi trước đó của người dùng, để "tiếp đi" sau bài 1 thì sang bài 2 thay vì lặp lại."""
     text = plain(question)
-    found = [fact for pattern, fact in _COMPILED if pattern.search(text)][:MAX_FACTS]
+    if re.search(FOLLOW_UP, text) and re.search(SKILLS, plain(earlier)):
+        found = [LESSON_2]
+    else:
+        found = [fact for pattern, fact in _COMPILED if pattern.search(text)]
+        if LESSON_1 in found:  # bài học chung lấn át mục khác: hỏi chủ đề riêng (mật khẩu, wifi...) thì chỉ giữ mục riêng
+            specific = [f for f in found if f != LESSON_1 and not f.startswith("Zero Trust")]
+            found = specific or [LESSON_1]
+        found = found[:MAX_FACTS]
     if not found:
         return ""
     return ("\n\nThông tin đúng cho câu hỏi này. Trả lời dựa đúng vào đây, không thêm chi tiết khác:\n"

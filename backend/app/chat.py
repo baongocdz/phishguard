@@ -115,6 +115,11 @@ def remove_hallucinations(text: str, context: str) -> str:
     return re.sub(r"\bPhish(?:\. ?Guard)?\b(?!Guard)", "PhishGuard", text)
 
 
+def list_lines(text: str) -> str:
+    """Mô hình viết "1. ... 2. ..." liền một dòng; mỗi bước xuống một dòng cho dễ đọc (khung chat giữ dấu xuống dòng)."""
+    return re.sub(r"(?<=[.:;!?)]) +(?=[1-9]\. \D)", "\n", text) if re.search(r"\b1\. .*\b2\. ", text, re.S) else text
+
+
 def scan_block(url: str, scan: AnalyzeResponse) -> str:
     """Cùng định dạng với dữ liệu train (training/chat_data/build_scan_inputs.py)."""
     # Bỏ phần sau ? và #: hay chứa mã phiên, email... mà mô hình (có lúc là Gemini) không cần để giải thích.
@@ -178,10 +183,11 @@ async def _ask_own_model(messages: list[dict]) -> str | None:
 
 async def reply(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None) -> tuple[str, str]:
     """Trả về (câu trả lời, nguồn): nguồn là "phishguard" (mô hình fine-tune) hoặc "gemini"."""
-    messages, facts = build_messages(history, url, scan), facts_for(history[-1].content)
+    asked = [m.content for m in history if m.role == "user"]
+    messages, facts = build_messages(history, url, scan), facts_for(asked[-1], asked[-2] if len(asked) > 1 else "")
     context = " ".join(m["content"] for m in messages) + facts
     if text := await _ask_own_model([{"role": "system", "content": SYSTEM_PROMPT + facts}, *messages]):
-        return remove_hallucinations(text, context), "phishguard"
+        return list_lines(remove_hallucinations(text, context)), "phishguard"
     if text := clean(await gemini_client.chat(GEMINI_PROMPT + facts, messages) or "").replace("**", ""):
-        return remove_hallucinations(text, context), "gemini"
+        return list_lines(remove_hallucinations(text, context)), "gemini"
     raise ChatUnavailable

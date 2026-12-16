@@ -551,5 +551,10 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
 - **Zero Trust trong chat:** thêm vào `chat_facts.py` (sổ tay), KHÔNG phải fine-tune lại. Nguồn: NIST SP 800-207 mục 2 và 2.1
   (https://doi.org/10.6028/NIST.SP.800-207). Chưa tìm thấy nguồn Hiếu PC dùng từ "Zero Trust"; câu có nguồn của anh là "chúng ta phải kiểm chứng trước"
   (https://special.nhandan.vn/hieupc-du-lieu-ca-nhan/index.html) và quy tắc 5 giây (Tiền Phong 12/05/2026, post1842764, báo thuật lại).
+- **Dạy kỹ năng trong chat:** hỏi "dạy mình kỹ năng an toàn" → bài 1 (5 bước theo Zero Trust), gõ "tiếp đi" → bài 2. Thêm mục mật khẩu, wifi,
+  deepfake, người lớn tuổi. Đây là **nội dung viết sẵn trong sổ tay**, mô hình diễn đạt lại gần như nguyên văn; không phải kiến thức mới học.
+  Lỗi đã thấy khi thử 15 câu trước khi thêm: bịa app "Wi-Fi Security", khuyên soi mắt để nhận ra deepfake, "tiếp đi" thì lặp y câu cũ.
+- **Cửa sổ `chay_ai.bat`:** in sơ đồ (web → Render → Cloudflare → máy chủ AI) kèm cấu hình máy, và từng lượt hỏi (giờ, độ dài, số token, thời gian,
+  lượt bị từ chối). Không in nội dung chat, IP, key.
 - Còn lại: push + deploy bản này, chạy `scripts.seed`.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.

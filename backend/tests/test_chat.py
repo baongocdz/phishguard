@@ -77,6 +77,13 @@ def test_bad_input_rejected(model):
     ("lừa đảo qua mạng bị phạt theo điều luật nào", "Điều 174"),
     ("zero trust là gì", "NIST SP 800-207"),
     ("Hiếu PC khuyên gì về zerotrust", "kiểm chứng trước"),
+    ("dạy mình các kỹ năng an toàn thông tin đi", "5 bước tự bảo vệ"),
+    ("làm sao để không bị lừa đảo trên mạng", "5 bước tự bảo vệ"),
+    ("đặt mật khẩu sao cho an toàn", "4-5 từ"),
+    ("dùng wifi quán cà phê có sao không", "HTTPS"),
+    ("gọi video thấy mặt người thân có tin được không", "gọi lại số đã lưu"),
+    ("dạy người lớn tuổi trong nhà tránh lừa đảo sao", "mật khẩu gia đình"),
+    ("tiếp đi", None),  # không có bài 1 trước đó
     # Câu hỏi an toàn thông tin bình thường: không kèm gì, giữ prompt ngắn.
     ("Ngân hàng gọi xin mã OTP có thật không?", None),
     ("Giải thích kết quả quét trang này giúp mình. Mình nên làm gì?", None),  # câu cố định của nút trong extension
@@ -90,6 +97,20 @@ def test_product_facts_only_when_asked(model, question, expected):
     ask(client, question)
     extra = model[0][0]["content"].removeprefix(chat.SYSTEM_PROMPT)
     assert expected in extra if expected else extra == ""
+
+
+def test_specific_topic_beats_general_lesson():
+    from app.chat_facts import LESSON_1, facts_for
+    for q in ("đặt mật khẩu sao cho an toàn", "dạy mình cách dùng wifi an toàn", "dạy bố mẹ kỹ năng an toàn mạng"):
+        assert facts_for(q) and LESSON_1 not in facts_for(q)
+    assert LESSON_1 in facts_for("dạy mình kỹ năng an toàn thông tin theo zero trust")
+
+
+def test_follow_up_goes_to_lesson_two(model):
+    client, _ = make_client()
+    ask(client, "dạy mình kỹ năng an toàn thông tin đi", "Bài 1...", "tiếp đi")
+    extra = model[0][0]["content"]
+    assert "bài 2" in extra and "5 bước tự bảo vệ" not in extra
 
 
 @pytest.mark.parametrize("text, context, expected", [
@@ -112,6 +133,11 @@ def test_product_facts_only_when_asked(model, question, expected):
 ])
 def test_hallucinations_are_removed(text, context, expected):
     assert chat.remove_hallucinations(text, context) == expected
+
+
+def test_numbered_steps_get_own_lines():
+    assert chat.list_lines("Nên làm: 1. Cúp máy. 2. Gọi lại.") == "Nên làm:\n1. Cúp máy.\n2. Gọi lại."
+    assert chat.list_lines("Gọi 113. 2. 5 triệu đồng.") == "Gọi 113. 2. 5 triệu đồng."
 
 
 def test_history_is_trimmed():

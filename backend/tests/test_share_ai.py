@@ -54,3 +54,12 @@ def test_model_off(sent, monkeypatch):
         raise httpx.ConnectError("tắt")
     monkeypatch.setattr(share_ai, "_forward", down)
     assert client.post(PATH, headers=AUTH, json=MSG).status_code == 502
+
+
+def test_flow_is_shown_without_private_data(sent, capsys):
+    secret = {"messages": [{"role": "user", "content": "chuyện riêng tư"}]}
+    assert client.post(PATH, headers=AUTH, json=secret).status_code == 200
+    client.post(PATH, headers={"Authorization": "Bearer key-sai"}, json=secret)
+    out = capsys.readouterr().out
+    assert "Cổng gác ──> LM Studio" in out and "15 ký tự" in out and "TỪ CHỐI 401" in out
+    assert "riêng tư" not in out and "k" * 32 not in out and "key-sai" not in out
