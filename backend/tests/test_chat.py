@@ -75,6 +75,8 @@ def test_bad_input_rejected(model):
     ("hệ thống này khác gì google safe browsing", "nhiều lớp"),
     ("số tổng đài vietcombank là bao nhiêu", "không đưa số nào"),
     ("lừa đảo qua mạng bị phạt theo điều luật nào", "Điều 174"),
+    ("zero trust là gì", "NIST SP 800-207"),
+    ("Hiếu PC khuyên gì về zerotrust", "kiểm chứng trước"),
     # Câu hỏi an toàn thông tin bình thường: không kèm gì, giữ prompt ngắn.
     ("Ngân hàng gọi xin mã OTP có thật không?", None),
     ("Giải thích kết quả quét trang này giúp mình. Mình nên làm gì?", None),  # câu cố định của nút trong extension
@@ -164,3 +166,51 @@ def test_chat_limit_is_separate(model, monkeypatch):
     assert [ask(client, "hỏi").status_code for _ in range(3)] == [200, 200, 429]
     page = {"url": "https://google.com/", "hostname": "google.com", "protocol": "https:"}
     assert client.post("/analyze", json=page).status_code == 200
+
+
+def test_shared_tunnel_address(monkeypatch):
+    """chay_ai.bat ghi địa chỉ tunnel vào database; chỉ nhận đúng dạng tunnel vì backend gửi key tới đó."""
+    used = []
+
+    async def fake(messages):
+        used.append(chat.model_url())
+        return "đáp"
+    monkeypatch.setattr(chat, "_call_model", fake)
+    client, db = make_client()
+    new, old = "https://moi-abc.trycloudflare.com/v1", "https://cu-abc.trycloudflare.com/v1"
+    db["runtime"].docs.append({"key": "llm_url", "url": new})
+    ask(client, "hỏi")
+    monkeypatch.setattr(settings, "llm_url", old)  # địa chỉ cũ còn trên Render: ưu tiên cái mới
+    ask(client, "hỏi")
+    monkeypatch.setattr(settings, "llm_url", "http://127.0.0.1:1234/v1")  # chạy ở máy: gọi thẳng LM Studio
+    ask(client, "hỏi")
+    monkeypatch.setattr(settings, "llm_url", "")
+    for bad in ("https://evil.test/v1", "https://a.trycloudflare.com.evil.test/v1", "http://a.trycloudflare.com/v1", None):
+        db["runtime"].docs[0]["url"] = bad
+        assert ask(client, "hỏi").status_code == 503
+    assert used == [new, new, "http://127.0.0.1:1234/v1"]
+
+
+def test_new_address_is_tried_at_once(model, monkeypatch):
+    monkeypatch.setattr(settings, "llm_url", "")
+    monkeypatch.setattr(chat, "_down_until", float("inf"))
+    client, db = make_client()
+    db["runtime"].docs.append({"key": "llm_url", "url": "https://moi.trycloudflare.com/v1"})
+    assert ask(client, "hỏi").json()["source"] == "phishguard"
+
+
+def test_game_gift_lure_gets_warning(model):
+    client, _ = make_client()
+    ask(client, "tôi được thông tin là nhận skin qua trang web galena.vn này, bạn xem tôi nhập tài khoản vào đây nhé")
+    assert "KHÔNG nhập tài khoản" in model[0][0]["content"]
+
+
+@pytest.mark.parametrize("host, flagged", [
+    ("galena.vn", True), ("nhanskin-garena.vn", True), ("garena-quatang.com", True),
+    ("garena.vn", False), ("lienquan.garena.vn", False), ("ff.garena.com", False), ("arena.ai", False),
+])
+def test_garena(host, flagged):
+    from app.heuristics import run_heuristics
+    from app.schemas import AnalyzeRequest
+    r = run_heuristics(AnalyzeRequest(url=f"https://{host}/", hostname=host, protocol="https:"))
+    assert (r.verdict != "safe") == flagged

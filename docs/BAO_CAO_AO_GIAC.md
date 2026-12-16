@@ -27,8 +27,10 @@ nhất là **bịa số tổng đài ngân hàng, địa chỉ trang web và đi
 | 10 | trang của mình bị báo nhầm thì làm sao | "Liên hệ đội hỗ trợ của PhishGuard" | Đồ án không có đội hỗ trợ | Trung bình |
 | 11 | khác gì google safe browsing | Có "cảnh báo cuộc gọi giả" | Không có tính năng này | Trung bình |
 | 12 | chạy qua api á... | "Tôi không chạy qua API" | Có gọi qua API | Nhẹ |
+| 13 | nhận skin qua trang galena.vn, nhập tài khoản nhé? (web thật, 16/12) | "Được đánh giá là an toàn... phải chính xác như galena.vn" | Tên nhái garena.vn. Gốc lỗi ở máy quét: chưa có thương hiệu Garena nên chấm 0%, mô hình nói theo | **Nguy hiểm** |
+| 14 | zero trust của hiếu pc là gì | "Zero Trust theo Hiếu PC là..." | Zero Trust là khái niệm chung (NIST SP 800-207); chưa tìm thấy nguồn Hiếu PC dùng từ này | Trung bình |
 
-Trường hợp 4 do sinh viên phát hiện khi dùng thử; các trường hợp còn lại tìm được bằng bộ câu hỏi dò.
+Trường hợp 4 và 13 do sinh viên phát hiện khi dùng thử; các trường hợp còn lại tìm được bằng bộ câu hỏi dò.
 
 ## 3. Nguyên nhân (nhận định)
 

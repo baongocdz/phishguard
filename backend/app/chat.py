@@ -46,9 +46,35 @@ SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
 _gpu = asyncio.Semaphore(1)
 _waiting = 0
 
+# chay_ai.bat mở tunnel với địa chỉ mới mỗi lần chạy và ghi vào MongoDB, để khỏi phải sửa biến môi trường trên Render.
+# Chỉ nhận đúng dạng địa chỉ tunnel: backend gửi key kèm câu hỏi tới địa chỉ này.
+TUNNEL_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com/v1")
+_shared_url = ""
+
 
 RETRY_AFTER_DOWN = 30.0      # không kết nối được thì nghỉ chừng này giây, khỏi bắt mỗi câu hỏi chờ lỗi lại
 _down_until = 0.0            # time.monotonic()
+
+
+async def refresh_shared_url(db) -> None:
+    """Đọc địa chỉ tunnel mới nhất. Đặt PHISHGUARD_LLM_URL là địa chỉ khác (vd LM Studio ở máy) thì dùng luôn, không đọc."""
+    global _shared_url, _down_until
+    if settings.llm_url and not TUNNEL_URL.fullmatch(settings.llm_url):
+        _shared_url = ""
+        return
+    try:
+        doc = await db["runtime"].find_one({"key": "llm_url"}) or {}
+    except Exception as err:  # lỗi đọc địa chỉ không được làm hỏng chat: dùng địa chỉ đã biết
+        log.warning("Không đọc được địa chỉ mô hình: %s", type(err).__name__)
+        return
+    url = str(doc.get("url") or "")
+    url = url if TUNNEL_URL.fullmatch(url) else ""
+    if url != _shared_url:
+        _shared_url, _down_until = url, 0.0  # địa chỉ mới thì thử ngay
+
+
+def model_url() -> str:
+    return _shared_url or settings.llm_url
 
 
 class ChatUnavailable(Exception):
@@ -118,7 +144,7 @@ async def _call_model(messages: list[dict]) -> str:
     # Ngắt nhanh khi máy chạy mô hình tắt (connect), nhưng chờ đủ lâu để sinh xong câu trả lời.
     timeout = httpx.Timeout(settings.llm_timeout_seconds, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        res = await client.post(f"{settings.llm_url.rstrip('/')}/chat/completions", headers=headers, json={
+        res = await client.post(f"{model_url().rstrip('/')}/chat/completions", headers=headers, json={
             "model": settings.llm_model, "messages": messages, "temperature": 0, "max_tokens": MAX_REPLY_TOKENS,
             # LM Studio mặc định phạt lặp từ, làm câu trả lời lệch khỏi bản đã đánh giá.
             "repeat_penalty": 1.0,
@@ -130,7 +156,7 @@ async def _call_model(messages: list[dict]) -> str:
 async def _ask_own_model(messages: list[dict]) -> str | None:
     """None nếu mô hình riêng tắt, quá tải, quá giờ hoặc trả lời hỏng."""
     global _waiting, _down_until
-    if not settings.llm_url or _waiting >= MAX_WAITING or time.monotonic() < _down_until:
+    if not model_url() or _waiting >= MAX_WAITING or time.monotonic() < _down_until:
         return None
 
     async def in_turn() -> str:

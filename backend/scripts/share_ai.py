@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -22,6 +23,8 @@ import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 from app.config import settings
 
@@ -147,6 +150,27 @@ def self_test(url: str) -> bool:
     return False
 
 
+def publish(url: str) -> bool:
+    """Ghi địa chỉ vào MongoDB mà web đang dùng; backend trên Render đọc ở mỗi câu hỏi (app/chat.py)."""
+    try:
+        with MongoClient(settings.mongo_uri, serverSelectionTimeoutMS=15000) as client:
+            client[settings.db_name]["runtime"].update_one(
+                {"key": "llm_url"}, {"$set": {"url": f"{url}/v1", "at": datetime.now(timezone.utc)}}, upsert=True)
+        return True
+    except PyMongoError as err:
+        print(f"Không ghi được địa chỉ vào MongoDB ({type(err).__name__}).")
+        return False
+
+
+def unpublish(url: str) -> None:
+    """Chỉ xóa địa chỉ của chính lần chạy này, không xóa của cửa sổ mở sau."""
+    try:
+        with MongoClient(settings.mongo_uri, serverSelectionTimeoutMS=5000) as client:
+            client[settings.db_name]["runtime"].delete_one({"key": "llm_url", "url": f"{url}/v1"})
+    except PyMongoError:
+        pass  # địa chỉ cũ không gọi được thì web tự chuyển sang Gemini
+
+
 def main() -> None:
     if len(settings.llm_api_key) < 24:
         sys.exit("Thiếu PHISHGUARD_LLM_API_KEY (ít nhất 24 ký tự) trong backend/.env.")
@@ -156,17 +180,20 @@ def main() -> None:
     try:
         ok = self_test(url)
         print("[3/3] Tunnel đã mở, đã thử gọi qua internet: " + ("chạy tốt." if ok else "CHƯA được, đợi một phút rồi thử lại."))
-        print(f"\nTrên Render > phishguard-backend > Environment, đặt:\n\n  PHISHGUARD_LLM_URL = {url}/v1\n\n"
-              "PHISHGUARD_LLM_API_KEY chỉ cần đặt một lần (chép từ backend/.env).\n"
-              "Địa chỉ này ĐỔI mỗi lần chạy lại. Để cửa sổ này mở; bấm Ctrl+C để tắt.")
+        if publish(url):
+            print("\nĐã báo địa chỉ mới cho web PhishGuard, KHÔNG cần sửa gì trên Render.")
+        else:
+            print(f"Hãy đặt tay trên Render > phishguard-backend > Environment:\n\n  PHISHGUARD_LLM_URL = {url}/v1\n")
+        print("Để cửa sổ này mở; bấm Ctrl+C để tắt.")
         if sys.platform == "win32":  # giữ máy không tự ngủ khi đang chia sẻ
             ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
         proc.wait()
-        print("Tunnel đã bị ngắt. Chạy lại chương trình và cập nhật địa chỉ mới trên Render.")
+        print("Tunnel đã bị ngắt. Chạy lại chương trình và web sẽ tự nhận địa chỉ mới.")
     except KeyboardInterrupt:
         print("Đã tắt. Chat trên web chuyển sang Gemini.")
     finally:
         proc.terminate()
+        unpublish(url)
 
 
 if __name__ == "__main__":

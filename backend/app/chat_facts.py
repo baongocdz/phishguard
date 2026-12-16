@@ -9,6 +9,24 @@ MAX_FACTS = 3
 
 # (mẫu so khớp trên câu hỏi đã bỏ dấu, thông tin đúng). Mục đứng trước được ưu tiên.
 TOPICS: list[tuple[str, str]] = [
+    # Nguồn: NIST SP 800-207 (2020), mục 2 và 2.1.
+    (r"zero ?-?trust|khong tin (bat ky|bat cu|mot) ?ai|khong tin ai",
+     "Zero Trust là mô hình bảo mật theo tinh thần \"không mặc định tin, luôn xác minh\" (tài liệu chuẩn: NIST SP 800-207): không tin "
+     "sẵn ai hay thiết bị nào, kiểm tra ở từng lần truy cập, chỉ cấp quyền tối thiểu. Áp dụng cho người dùng: người quen nhắn mượn tiền "
+     "thì gọi lại số đã lưu để hỏi; ngân hàng hay công an gọi thì cúp máy, tự gọi số chính thức; link lạ thì kiểm tra trước khi mở; bật "
+     "xác thực hai lớp; không đưa OTP cho bất kỳ ai. Không có nghĩa là nghi ngờ mọi người, mà là xác minh trước khi đưa tiền hay thông tin."),
+    # Nguồn: special.nhandan.vn/hieupc-du-lieu-ca-nhan; tienphong.vn post1842764 (12/05/2026).
+    (r"hieu ?pc|ngo minh hieu",
+     "Hiếu PC (Ngô Minh Hiếu) là chuyên gia an ninh mạng Việt Nam, đồng sáng lập dự án phi lợi nhuận Chống Lừa Đảo (chongluadao.vn). Anh "
+     "khuyên \"phải kiểm chứng trước\" thay vì bị lừa rồi mới kiểm chứng: gặp yêu cầu chuyển tiền hay link lạ kèm hối thúc thì dừng ít "
+     "nhất 5 giây, rồi xác minh qua một kênh liên lạc khác. PhishGuard không liên kết với anh Hiếu hay dự án đó. Zero Trust là khái niệm "
+     "chung của ngành bảo mật, KHÔNG phải do Hiếu PC đề ra; lời khuyên của anh chỉ có tinh thần tương tự. Nếu câu hỏi gọi là \"Zero "
+     "Trust của Hiếu PC\" thì nói rõ điều này ngay câu đầu."),
+    (r"(nhan|tang|free|mien phi|phat|trung|doi|qua).{0,25}(\bskin|kim cuong|quan huy|robux|\bvip\b.{0,10}game|vat pham|giftcode)"
+     r"|(\bskin|kim cuong|quan huy|robux|giftcode).{0,25}(free|mien phi|tang)",
+     "Trang tặng skin, kim cương, quân huy rồi bắt đăng nhập là chiêu phổ biến để chiếm tài khoản game. Khuyên rõ: KHÔNG nhập tài khoản "
+     "và mật khẩu vào đó, kể cả khi máy quét chưa thấy dấu hiệu lừa đảo. Chỉ nhận quà ngay trong game hoặc trang chính thức của nhà "
+     "phát hành."),
     (r"(cai|tai|them).{0,15}(tien ich|extension|phish ?guard)|(tien ich|extension).{0,20}(dau|cai|tai)",
      "Tiện ích PhishGuard chỉ dành cho Chrome trên máy tính và CHƯA có trên cửa hàng Chrome, nên không tìm thấy ở đó. "
      "Hiện phải cài thủ công từ bộ file của nhóm làm đồ án. Không cài tiện ích vẫn dùng được trang web PhishGuard và khung chat này."),

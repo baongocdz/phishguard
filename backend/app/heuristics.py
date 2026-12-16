@@ -75,6 +75,7 @@ BRANDS: dict[str, list[str]] = {
     "tpbank": ["tpb.vn", "tpbank.vn"],
     "sacombank": ["sacombank.com", "sacombank.com.vn", "isacombank.com.vn"],
     "momo": ["momo.vn"],
+    "garena": ["garena.vn", "garena.com", "garenanow.com"],
 }
 
 # Thuộc hãng lớn nhưng NỘI DUNG DO NGƯỜI DÙNG TỰ TẠO: ai cũng dựng được trang lừa đảo trên đó (Google Sites/Forms,
@@ -144,7 +145,7 @@ HOMOGLYPHS = [("rn", "m"), ("vv", "w")]
 # Từ thông dụng / thương hiệu thật chỉ cách tên thương hiệu 1 ký tự: cloud.mongodb.com không phải nhái "icloud",
 # finance.gov.au không nhái "binance", vpbank.com.vn / otpbank.com.ua không nhái "tpbank". Rà trên 134.792 tên miền
 # hợp lệ của PhiUSIIL.
-LOOKALIKE_WORDS = {"cloud", "finance", "vpbank", "otpbank"}
+LOOKALIKE_WORDS = {"cloud", "finance", "vpbank", "otpbank", "arena"}
 
 
 def _edit_distance(a: str, b: str, limit: int) -> int:

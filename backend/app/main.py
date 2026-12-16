@@ -118,6 +118,7 @@ async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
             raise HTTPException(status_code=422, detail="Đường link không hợp lệ.")
         scan = await service.analyze(db, AnalyzeRequest(url=req.url, hostname=host, protocol=parts.scheme + ":",
                                                         kind="manual"))
+    await chat.refresh_shared_url(db)
     try:
         text, source = await chat.reply(req.messages, req.url, scan)
         return ChatResponse(reply=text, source=source, verdict=scan.verdict if scan else None)

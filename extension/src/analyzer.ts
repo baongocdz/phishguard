@@ -77,7 +77,7 @@ const HOMOGLYPHS: [string, string][] = [["rn", "m"], ["vv", "w"]];
 
 // Từ thông dụng / thương hiệu thật chỉ cách tên thương hiệu 1 ký tự (cloud ~ icloud, finance ~ binance,
 // vpbank ~ tpbank). Giữ giống LOOKALIKE_WORDS trong backend/app/heuristics.py.
-const LOOKALIKE_WORDS = new Set(["cloud", "finance", "vpbank", "otpbank"]);
+const LOOKALIKE_WORDS = new Set(["cloud", "finance", "vpbank", "otpbank", "arena"]);
 
 function editDistance(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;

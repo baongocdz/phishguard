@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     gemini_timeout_seconds: float = 10.0
 
     # --- Trợ lý chat (mô hình đã fine-tune, chạy trong LM Studio) ---
-    # Vd "http://127.0.0.1:1234/v1". Để trống = tắt, chat dùng Gemini.
+    # Vd "http://127.0.0.1:1234/v1". Để trống (hoặc là địa chỉ tunnel) thì lấy địa chỉ
+    # chay_ai.bat ghi trong MongoDB; không có thì chat dùng Gemini.
     llm_url: str = ""
     llm_model: str = "phishguard"
     llm_api_key: str = ""

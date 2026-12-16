@@ -13,6 +13,7 @@ def no_real_gemini(monkeypatch):
     monkeypatch.setattr(settings, "llm_url", "")
     monkeypatch.setattr(gemini_client, "_paused", {})
     monkeypatch.setattr(chat, "_down_until", 0.0)
+    monkeypatch.setattr(chat, "_shared_url", "")
 
 
 @pytest.fixture(autouse=True)

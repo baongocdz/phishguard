@@ -542,5 +542,14 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
   DNS của chính Cloudflare trả lời "không tồn tại", trang trạng thái của họ không báo lỗi tunnel). Chiều 16/12 thử lại thì **chạy được ngay**, không sửa gì: lỗi tạm thời phía Cloudflare, không cần ngrok.
 - **Đã thử qua internet (16/12/2026):** backend ở máy gọi `/chat` qua địa chỉ tunnel, 3/3 câu do mô hình fine-tune trả lời (`source = phishguard`), 6–10 giây/câu.
 - **Gộp vào `main`:** `main` (a3ea615) và `ai-features` xung đột ở 6 file, nhưng `ai-features` đã có đủ nội dung của `main` → giữ nguyên bên `ai-features`.
-- Còn lại: gộp vào `main`, đặt biến môi trường trên Render, deploy, chạy `scripts.seed`, thử trên web thật.
+- **Đã lên web thật (16/12/2026):** Render chạy `3e57162`, `/chat` trả lời bằng mô hình fine-tune (6–12 giây).
+- **Địa chỉ tunnel tự cập nhật:** `chay_ai.bat` ghi địa chỉ mới vào MongoDB (`runtime`, `key = "llm_url"`), backend đọc ở mỗi câu hỏi, nên không
+  phải sửa biến trên Render nữa; key thì vẫn phải giống nhau ở hai nơi. Chỉ nhận dạng `https://*.trycloudflare.com/v1` vì backend gửi key tới đó.
+  Ở máy, `PHISHGUARD_LLM_URL=http://127.0.0.1:1234/v1` vẫn được ưu tiên. Tắt bằng Ctrl+C thì địa chỉ bị xóa.
+- **Sự cố galena.vn (sinh viên phát hiện trên web thật):** tên nhái garena.vn mà quét ra "An toàn 0%", vì chưa có thương hiệu Garena. Đã thêm Garena
+  (cả extension), `CACHE_VERSION` v12, và mục sổ tay về chiêu "tặng skin". Máy quét vẫn chỉ nhận ra tên nhái của thương hiệu CÓ trong danh sách.
+- **Zero Trust trong chat:** thêm vào `chat_facts.py` (sổ tay), KHÔNG phải fine-tune lại. Nguồn: NIST SP 800-207 mục 2 và 2.1
+  (https://doi.org/10.6028/NIST.SP.800-207). Chưa tìm thấy nguồn Hiếu PC dùng từ "Zero Trust"; câu có nguồn của anh là "chúng ta phải kiểm chứng trước"
+  (https://special.nhandan.vn/hieupc-du-lieu-ca-nhan/index.html) và quy tắc 5 giây (Tiền Phong 12/05/2026, post1842764, báo thuật lại).
+- Còn lại: push + deploy bản này, chạy `scripts.seed`.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.
