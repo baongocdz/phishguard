@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Đăng nhập ngân hàng (demo)</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #eef3f9; color: #1b2333; }
+    header { background: #0b6b3a; color: #fff; padding: 14px 28px; font-weight: 700; font-size: 18px; }
+    main { max-width: 360px; margin: 150px auto 0; background: #fff; border-radius: 14px; padding: 24px 26px;
+           box-shadow: 0 6px 24px rgba(0,0,0,.08); }
+    label { display: block; font-weight: 600; margin: 12px 0 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #c9d3e3; border-radius: 8px; font: inherit; }
+    button { margin-top: 16px; width: 100%; padding: 10px; border: none; border-radius: 8px; background: #0b6b3a; color: #fff;
+             font: inherit; font-weight: 700; cursor: pointer; }
+    #msg { margin-top: 10px; color: #0b6b3a; }
+    .where { font-family: ui-monospace, Consolas, monospace; background: #f3f5f9; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <header>🏦 Ngân Hàng Demo</header>
+  <main>
+    <p>Bạn đang ở: <span class="where" id="where"></span></p>
+    <form id="f">
+      <label for="user">Tên đăng nhập</label>
+      <input id="user" value="nguoidung01" autocomplete="username">
+      <label for="pw">Mật khẩu</label>
+      <input id="pw" type="password" autocomplete="current-password">
+      <button>Đăng nhập</button>
+    </form>
+    <p id="msg"></p>
+  </main>
+  <script>
+    // Trang demo: không gửi đi đâu cả.
+    document.getElementById("where").textContent = location.host;
+    document.getElementById("f").addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.getElementById("msg").textContent = "✓ Đăng nhập thành công (demo — không gửi đi đâu).";
+    });
+  </script>
+</body>
+</html>

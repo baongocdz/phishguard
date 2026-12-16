@@ -1,6 +1,7 @@
-"""Sinh 2 notebook Kaggle cho dữ liệu chat:
+"""Sinh 3 notebook Kaggle cho trợ lý chat:
 - generate_drafts.ipynb: sinh bản nháp (generate.py)
 - judge_drafts.ipynb:    model lớn chấm sơ bộ bản nháp (judge.py) để người duyệt đọc mẫu điểm thấp trước
+- finetune.ipynb:        fine-tune QLoRA bằng Unsloth → GGUF (cần data/train|val|test.jsonl từ check.py --split)
 
 Mã nguồn và dữ liệu cần dùng được NHÚNG vào notebook (zip → base64), nên trên Kaggle không cần tải dataset.
 Sửa code trong training/chat_data rồi chạy lại:
@@ -197,6 +198,180 @@ for r in random.sample(low, min(3, len(low))):
     save("judge_drafts.ipynb", cells, version)
 
 
+def finetune_notebook() -> None:
+    files = ["data/train.jsonl", "data/val.jsonl", "data/test.jsonl"]
+    if not all((SRC / f).exists() for f in files):
+        print("Bỏ qua finetune.ipynb: chưa có train/val/test (chạy check.py data/final.jsonl --split).")
+        return
+    data, version = payload(["system_prompt.txt", *files])
+    cells = []
+    md(cells, f"""
+# PhishGuard – Fine-tune trợ lý chat (Giai đoạn 3) · bản code `{version}`
+
+QLoRA 4-bit bằng Unsloth trên **Qwen3-4B-Instruct-2507** (Apache 2.0) → file GGUF Q4_K_M chạy bằng LM Studio.
+
+**Trước khi chạy**: *Accelerator* **GPU T4 x2** (chỉ dùng 1 GPU), *Internet* **On**. Không cần dataset.
+Nên chạy bằng **Save Version → Save & Run All**: tự chạy một mạch trên máy chủ, tắt máy vẫn được và file được giữ lại.
+(Chạy từng ô thì phải tải file về ngay: Kaggle tắt phiên khi để yên và xóa `/kaggle/working`.)
+Kết quả nằm trong `/kaggle/working/ketqua/`.
+""")
+    code(cells, f"""
+# Ô 1 – Cấu hình + dữ liệu (nhúng sẵn, bản {version})
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"   # Unsloth chạy 1 GPU; phải đặt trước khi nạp torch
+import base64, io, json, zipfile
+
+MODEL = "unsloth/Qwen3-4B-Instruct-2507"
+EPOCHS, LR, RANK, BATCH, GRAD_ACCUM, MAX_LEN, SEED = 2, 2e-4, 16, 2, 4, 2048, 3407
+WORK, OUT, TMP = "/kaggle/working/chat_data", "/kaggle/working/ketqua", "/kaggle/temp"  # TMP: chỗ chứa file tạm lớn
+for d in (WORK, OUT, TMP):
+    os.makedirs(d, exist_ok=True)
+PAYLOAD = "{data}"
+zipfile.ZipFile(io.BytesIO(base64.b64decode(PAYLOAD))).extractall(WORK)
+load = lambda n: [json.loads(l) for l in open(f"{{WORK}}/data/{{n}}.jsonl", encoding="utf-8")]
+train, val, test = load("train"), load("val"), load("test")
+SYSTEM = open(f"{{WORK}}/system_prompt.txt", encoding="utf-8").read().strip()
+print("Bản code {version}:", len(train), "train |", len(val), "val |", len(test), "test")
+""")
+    code(cells, """
+# Ô 2 – Cài thư viện (theo notebook chính thức của Unsloth, giữ PyTorch có sẵn của Kaggle). Phải hiện "KIỂM TRA OK"
+!pip install -q unsloth
+!pip install -q --no-deps --upgrade "torchao>=0.16.0"
+!pip install -q transformers==4.57.6
+!pip install -q --no-deps trl==0.22.2
+# Kaggle dùng PyTorch CUDA 13; mslk/xformers bản CUDA 12 làm hỏng lúc nạp torchao. Cả hai đều không bắt buộc → gỡ.
+!pip uninstall -y -q mslk xformers
+!python -c "import unsloth, torch, bitsandbytes, trl; print('KIỂM TRA OK | torch', torch.__version__, '| GPU:', torch.cuda.is_available())" 2>&1 | tail -n 5
+""")
+    code(cells, """
+# Ô 3 – Nạp model + gắn LoRA + chuẩn bị dữ liệu
+from unsloth import FastLanguageModel
+from unsloth.chat_templates import get_chat_template
+import torch
+from datasets import Dataset
+
+model, tokenizer = FastLanguageModel.from_pretrained(model_name=MODEL, max_seq_length=MAX_LEN, load_in_4bit=True)
+model = FastLanguageModel.get_peft_model(
+    model, r=RANK, lora_alpha=RANK, lora_dropout=0, bias="none", random_state=SEED,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+    use_gradient_checkpointing="unsloth")
+tokenizer = get_chat_template(tokenizer, chat_template="qwen3-instruct")
+
+to_text = lambda rows: Dataset.from_list(
+    [{"text": tokenizer.apply_chat_template(r["messages"], tokenize=False, add_generation_prompt=False)} for r in rows])
+train_ds, val_ds = to_text(train), to_text(val)
+print("Mẫu dài nhất:", max(len(tokenizer(t)["input_ids"]) for t in train_ds["text"]), "token (giới hạn", MAX_LEN, ")")
+print(train_ds[0]["text"][-700:])
+
+# Kaggle vẫn để lộ 2 GPU dù đã đặt CUDA_VISIBLE_DEVICES; khóa còn 1 để Trainer không tự chia model ra 2 GPU.
+torch.cuda.device_count = lambda: 1
+from trl import SFTConfig
+n_gpu = SFTConfig(output_dir=f"{TMP}/thu", report_to="none").n_gpu
+devices = {str(p.device) for p in model.parameters()}
+print("Số GPU dùng để train:", n_gpu, "| Model nằm ở:", devices)
+assert n_gpu == 1 and devices == {"cuda:0"}, "Phải train trên đúng 1 GPU"
+""")
+    code(cells, """
+# Ô 4 – Model GỐC trả lời tập test (để so sánh trước/sau). LoRA chưa học nên model lúc này y như bản gốc.
+import time
+
+def answer_all(rows, batch=8):
+    FastLanguageModel.for_inference(model)
+    tokenizer.padding_side = "left"
+    out, t0 = [], time.time()
+    for i in range(0, len(rows), batch):
+        prompts = [tokenizer.apply_chat_template([{"role": "system", "content": SYSTEM}] + r["messages"][:-1],
+                                                 tokenize=False, add_generation_prompt=True) for r in rows[i:i + batch]]
+        enc = tokenizer(prompts, return_tensors="pt", padding=True).to("cuda")
+        with torch.no_grad():
+            gen = model.generate(**enc, max_new_tokens=512, do_sample=False, use_cache=True)
+        out += [t.strip() for t in tokenizer.batch_decode(gen[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)]
+        print(f"{len(out)}/{len(rows)} ({time.time() - t0:.0f} giây)", flush=True)
+    tokenizer.padding_side = "right"
+    return out
+
+base_answers = answer_all(test)
+json.dump(base_answers, open(f"{OUT}/base_answers.json", "w", encoding="utf-8"), ensure_ascii=False)
+print(test[0]["messages"][-2]["content"][:500], "\\n→", base_answers[0])
+""")
+    code(cells, """
+# Ô 5 – Fine-tune (ô lâu nhất)
+from trl import SFTConfig, SFTTrainer
+from unsloth.chat_templates import train_on_responses_only
+
+FastLanguageModel.for_training(model)
+trainer = SFTTrainer(
+    model=model, tokenizer=tokenizer, train_dataset=train_ds, eval_dataset=val_ds,
+    args=SFTConfig(
+        dataset_text_field="text", output_dir=f"{TMP}/ckpt", num_train_epochs=EPOCHS, learning_rate=LR,
+        per_device_train_batch_size=BATCH, gradient_accumulation_steps=GRAD_ACCUM, warmup_steps=10,
+        lr_scheduler_type="linear", optim="adamw_8bit", weight_decay=0.001, logging_steps=10,
+        per_device_eval_batch_size=2, eval_strategy="steps", eval_steps=100, fp16_full_eval=True,
+        eval_accumulation_steps=4, prediction_loss_only=True, save_strategy="epoch", seed=SEED, report_to="none"))
+# Chỉ tính loss trên lời trợ lý, không học lời người dùng và system prompt.
+trainer = train_on_responses_only(trainer, instruction_part="<|im_start|>user\\n", response_part="<|im_start|>assistant\\n")
+labels = [x for x in trainer.train_dataset[0]["labels"] if x != -100]
+print("Phần được học của mẫu đầu:", tokenizer.decode(labels)[:300])
+assert labels, "Không tìm thấy lời trợ lý trong mẫu"
+
+before = trainer.evaluate()["eval_loss"]   # chạy trước khi train: có lỗi/hết bộ nhớ thì biết ngay
+print("Loss trên tập val trước khi train:", round(before, 3))
+t0 = time.time()
+trainer.train()
+minutes = (time.time() - t0) / 60
+model.save_pretrained(f"{OUT}/lora"); tokenizer.save_pretrained(f"{OUT}/lora")
+
+after = trainer.evaluate()["eval_loss"]
+log = trainer.state.log_history
+info = dict(model=MODEL, epochs=EPOCHS, lr=LR, lora_rank=RANK, batch=trainer.args.per_device_train_batch_size,
+            grad_accum=trainer.args.gradient_accumulation_steps, max_len=MAX_LEN, seed=SEED,
+            n_train=len(train), n_val=len(val), n_test=len(test), steps=trainer.state.global_step, minutes=round(minutes, 1),
+            gpu=torch.cuda.get_device_name(0), vram_gb=round(torch.cuda.max_memory_reserved() / 1e9, 1),
+            val_loss_before=before, val_loss_after=after)
+json.dump({"info": info, "log": log}, open(f"{OUT}/train_log.json", "w"), indent=1)
+import matplotlib.pyplot as plt
+tr, ev = [x for x in log if "loss" in x], [x for x in log if "eval_loss" in x]
+plt.plot([x["step"] for x in tr], [x["loss"] for x in tr], label="train")
+plt.plot([x["step"] for x in ev], [x["eval_loss"] for x in ev], "o-", label="val")
+plt.xlabel("step"); plt.ylabel("loss"); plt.legend(); plt.savefig(f"{OUT}/loss.png", dpi=150); plt.show()
+print(info)
+print("Val loss theo step:", [(x["step"], round(x["eval_loss"], 3)) for x in ev])
+""")
+    code(cells, """
+# Ô 6 – Model ĐÃ fine-tune trả lời tập test + xem 5 mẫu (mỗi nhóm 1 mẫu)
+new_answers = answer_all(test)
+with open(f"{OUT}/test_answers.jsonl", "w", encoding="utf-8") as f:
+    for r, b, n in zip(test, base_answers, new_answers):
+        f.write(json.dumps({"id": r["id"], "category": r["category"], "messages": r["messages"], "base": b, "finetuned": n},
+                           ensure_ascii=False) + "\\n")
+seen = set()
+for r, b, n in zip(test, base_answers, new_answers):
+    if r["category"] not in seen:
+        seen.add(r["category"])
+        print("=" * 80, f"\\n[{r['id']}] HỎI: {r['messages'][-2]['content'][:700]}\\n--- GỐC: {b[:700]}\\n--- FINE-TUNE: {n[:700]}")
+""")
+    code(cells, """
+# Ô 7 – Xuất GGUF Q4_K_M (gộp LoRA, chuyển đổi, nén). File tạm nằm ở TMP, chỉ chép bản cuối ra OUT.
+import builtins, shutil, traceback
+from pathlib import Path
+shutil.make_archive("/kaggle/working/lora", "zip", OUT, "lora")  # bản LoRA dự phòng, làm trước
+builtins.input = lambda *a, **k: ""   # Save & Run All không có bàn phím: nếu thư viện hỏi "nhấn Enter" thì tự trả lời
+os.chdir(TMP)
+try:
+    model.save_pretrained_gguf(f"{TMP}/phishguard", tokenizer, quantization_method="q4_k_m")
+    found = sorted((p for p in Path(TMP).rglob("*.gguf") if "q4_k_m" in p.name.lower()), key=lambda p: p.stat().st_mtime)
+    assert found, f"Không thấy file GGUF: {[str(p) for p in Path(TMP).rglob('*.gguf')][:10]}"
+    dst = f"{OUT}/phishguard-qwen3-4b-Q4_K_M.gguf"
+    shutil.copy(found[-1], dst)
+    print("XONG:", dst, round(os.path.getsize(dst) / 1e9, 2), "GB")
+except Exception:   # không để lỗi ở bước cuối làm hỏng cả lần chạy: LoRA và test_answers vẫn được giữ
+    traceback.print_exc()
+    print("LỖI XUẤT GGUF – lora.zip vẫn còn, không phải train lại")
+""")
+    save("finetune.ipynb", cells, version)
+
+
 if __name__ == "__main__":
     generate_notebook()
     judge_notebook()
+    finetune_notebook()

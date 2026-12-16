@@ -16,6 +16,15 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-flash-lite-latest"
     gemini_timeout_seconds: float = 10.0
 
+    # --- Trợ lý chat (mô hình đã fine-tune, chạy trong LM Studio) ---
+    # Vd "http://127.0.0.1:1234/v1". Để trống = tắt, trang web dùng câu trả lời soạn sẵn.
+    llm_url: str = ""
+    llm_model: str = "phishguard"
+    llm_api_key: str = ""
+    llm_timeout_seconds: float = 45.0
+    # Số câu hỏi tối đa mỗi phút cho một IP (0 = không giới hạn), tính riêng với /analyze.
+    chat_rate_limit_per_minute: int = 10
+
     # Origin được phép gọi API (CORS), phân tách bằng dấu phẩy. "*" = tất cả.
     cors_origins: str = "*"
 

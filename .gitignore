@@ -19,3 +19,6 @@ dist-e2e/
 training/chat_data/data/
 *.gguf
 *.safetensors
+
+# Model đã fine-tune (GGUF 2,5 GB, LoRA): chỉ để trên máy
+training/models/

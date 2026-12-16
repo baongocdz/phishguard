@@ -25,15 +25,22 @@ def reset() -> None:
 
 
 async def limit_by_ip(request: Request) -> None:
-    """Mỗi IP gọi tối đa settings.rate_limit_per_minute lần/phút, để người lạ
+    _limit(client_ip(request), settings.rate_limit_per_minute)
+
+
+async def limit_chat_by_ip(request: Request) -> None:
+    """Đếm riêng: chat chiếm GPU lâu nên giới hạn chặt hơn, và không ăn vào lượt quét trang."""
+    _limit("chat:" + client_ip(request), settings.chat_rate_limit_per_minute)
+
+
+def _limit(key: str, limit: int) -> None:
+    """Mỗi IP gọi tối đa `limit` lần/phút, để người lạ
     không đốt hết hạn mức Gemini. Vượt quá thì trả 429 và extension tự dùng
     bộ luật cục bộ."""
-    limit = settings.rate_limit_per_minute
     if limit <= 0:
         return
     now = time.monotonic()
-    ip = client_ip(request)
-    hits = _hits[ip]
+    hits = _hits[key]
     while hits and now - hits[0] > WINDOW_SECONDS:
         hits.popleft()
     if len(hits) >= limit:
@@ -46,5 +53,5 @@ async def limit_by_ip(request: Request) -> None:
     hits.append(now)
     # Dọn IP không còn hoạt động để dict không phình mãi.
     if len(_hits) > 10_000:
-        for key in [k for k, v in _hits.items() if not v or now - v[-1] > WINDOW_SECONDS]:
-            del _hits[key]
+        for old in [k for k, v in _hits.items() if not v or now - v[-1] > WINDOW_SECONDS]:
+            del _hits[old]

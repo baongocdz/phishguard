@@ -88,6 +88,23 @@ class AccountCheckResponse(BaseModel):
     reasons: list[str]
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]  # không nhận "system": chỉ backend đặt hướng dẫn cho mô hình
+    content: str = Field(min_length=1, max_length=3000)
+
+
+class ChatRequest(BaseModel):
+    """Đoạn chat gần nhất, tin cuối là câu hỏi. Có `url` thì backend tự quét rồi đưa kết quả cho mô hình
+    (không nhận kết quả quét do trình duyệt gửi lên, vì có thể bị sửa)."""
+
+    messages: list[ChatMessage] = Field(min_length=1, max_length=20)
+    url: str = Field(default="", max_length=2048)
+
+
+class ChatResponse(BaseModel):
+    reply: str
+
+
 class ReportRequest(BaseModel):
     """Người dùng báo kết quả sai: trang thật bị chặn nhầm, hoặc trang lừa đảo bị bỏ sót."""
 

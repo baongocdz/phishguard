@@ -355,7 +355,7 @@ thức của hãng — hãng không công bố danh sách đầy đủ):
 | `dcf7417` | Tự học từ báo cáo cộng đồng |
 | `89c91fb` | Quét QR bằng camera + PWA |
 
-## 10. Tiến độ kế hoạch AI (nhánh `ai-features`) — cập nhật 29/10/2026
+## 10. Tiến độ kế hoạch AI (nhánh `ai-features`) — cập nhật 15/12/2026
 
 Kế hoạch gốc: `PHISHGUARD_AI_PLAN.md` (8 giai đoạn). Thứ tự đã thống nhất: 1 → 2 → 3 → 4 → 6 → 5 → quiz → 7 → 8.
 Làm trên nhánh `ai-features` (Render chỉ deploy `main`, nên bản chạy thật không bị ảnh hưởng).
@@ -364,10 +364,12 @@ Làm trên nhánh `ai-features` (Render chỉ deploy `main`, nên bản chạy t
 |---|---|
 | 0. Khảo sát kiến trúc | Xong |
 | 1. Mô hình URL XGBoost | **Xong** (xem mục 6). Báo cáo: `backend/eval/results/URL_MODEL_REPORT.md` |
-| 2. Dữ liệu trợ lý chat | **Đang làm** — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu). Bước tiếp: chấm sơ bộ bằng Qwen3-32B rồi duyệt |
-| 3–8 | Chưa làm |
+| 2. Dữ liệu trợ lý chat | **Xong** (2.107 mẫu) — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu). Bước tiếp: chấm sơ bộ bằng Qwen3-32B rồi duyệt |
+| 3. Fine-tune | **Xong** (16/12/2026), GGUF chạy được trên RX 580 |
+| 4. Trợ lý chat | Backend + web xong; còn nút trong extension |
+| 5–8 | Chưa làm (giai đoạn 5 đã cắt khỏi đợt này) |
 
-**Trợ lý chat bản demo (04/11/2026, để báo cáo tiến độ):** nút "Hỏi trợ lý" ở trang `/` (`backend/app/web/chat.js`).
+**Trợ lý chat bản demo (04/11/2026, để báo cáo tiến độ; đã thay bằng mô hình thật 16/12/2026):** nút "Hỏi trợ lý" ở trang `/` (`backend/app/web/chat.js`).
 Chưa có mô hình AI: câu hỏi được trả lời **soạn sẵn theo từ khóa**; link trong tin nhắn thì gọi `/analyze` thật. Trên khung
 chat có nhãn "Bản demo". Chỉ chạy ở trang web, chưa có trong extension. Có mô hình thật (giai đoạn 3) thì thay `chatScripted`.
 Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app --port 8000`, mở http://localhost:8000).
@@ -380,7 +382,7 @@ Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app 
 (1 trong 4 lần chạy, chưa tìm nguyên nhân).
 
 **Việc tiếp theo (theo thứ tự):**
-1. Kaggle: notebook mới → import `training/kaggle/judge_drafts.ipynb` (bản code `76633d7e`) → GPU T4 x2, Internet On →
+1. Kaggle: notebook mới → import `training/kaggle/judge_drafts.ipynb` (bản code `f46a82a4`) → GPU T4 x2, Internet On →
    chạy ô 1–5 với `LIMIT = 30`, xem phân bố điểm, chỉnh tiêu chí (`judge.py`, `common.FACTS`) nếu cần →
    `LIMIT = 0` chấm hết → tải `judged.jsonl` về `training/chat_data/data/` → **Stop session**.
 2. Duyệt: mở `training/chat_data/review.html` bằng Chrome → chọn `data/judged.jsonl` → ① đọc kỹ mẫu điểm ≤ 3,
@@ -403,3 +405,119 @@ Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app 
 **Quyết định:** không dùng Gemini hay Claude để sinh/chấm/sửa dữ liệu huấn luyện (điều khoản của cả hai hạn chế dùng
 để phát triển model khác) → dùng Qwen3 (Apache 2.0). Bản nháp phải được người duyệt; mẫu "chấp nhận theo điểm"
 được đánh dấu `auto_accepted` và không vào tập test.
+
+**Kế hoạch về đích (lập 15/12/2026, còn ~5 ngày, chỉ còn phần AI):**
+
+| Ngày | Việc | Kết quả cần có |
+|---|---|---|
+| 1 | Giai đoạn 2: chấm thử `LIMIT = 30` → chỉnh tiêu chí nếu cần → chấm hết 2.615 mẫu | `data/judged.jsonl` |
+| 2 | Duyệt trong `review.html` (kỹ mẫu ≤ 3, ngẫu nhiên ≥ 10% mẫu ≥ 4) → `check.py --split`. Song song: viết notebook fine-tune | `reviewed.jsonl`, `train/val/test.jsonl` |
+| 3 | Giai đoạn 3: Kaggle Unsloth + QLoRA Qwen3 ~4B → GGUF Q4_K_M; ghi siêu tham số, thời gian, loss curve; chạy thử bằng LM Studio (Vulkan, RX 580) | File GGUF chạy được ở máy |
+| 4 | Giai đoạn 4: `POST /chat` (gọi LM Studio qua API kiểu OpenAI, bọc dữ liệu trang chống prompt injection, giới hạn độ dài, timeout, API key, lỗi → Gemini/báo "trợ lý tạm nghỉ"); thay `chatScripted`, bỏ nhãn "Bản demo"; nút **"Giải thích trang này"** trong extension. Giai đoạn 8: Cloudflare Tunnel | Chatbot thật trên web + extension |
+| 5 | Giai đoạn 7 rút gọn: model gốc vs fine-tune trên tập test, đo độ trễ; cập nhật báo cáo + file này; gộp `ai-features` vào `main`, `scripts.seed`, deploy | Số liệu cho báo cáo |
+
+**Cách triển khai chatbot (quyết định 15/12/2026):** model chạy ở **máy cá nhân** (LM Studio), mở ra ngoài bằng
+**Cloudflare Tunnel**; backend trên Render gọi vào qua URL tunnel + API key (web/extension **không** gọi thẳng vào máy).
+Render free không đủ RAM chạy model. Dùng *quick tunnel* (`cloudflared tunnel --url http://localhost:1234`, miễn phí,
+không cần tên miền) → **mỗi lần chạy lại đổi URL, phải sửa biến môi trường trên Render**. Máy tắt → chatbot chuyển dự phòng.
+Trước buổi demo: bật máy, LM Studio, tunnel, kiểm tra URL trên Render.
+
+**Cắt khỏi đợt này (ghi vào "Hướng phát triển" của báo cáo):** giai đoạn 5 (RAG), quiz, mẹo mỗi ngày, so sánh 3B vs 7B,
+tunnel URL cố định (cần tên miền), tự gỡ model khỏi VRAM khi rảnh.
+
+**Chấm thử lần 1 (15/12/2026):** Qwen3-32B-AWQ chạy vừa T4 x2, server sẵn sàng sau 400 giây; 30 mẫu → 5 điểm: 22,
+4 điểm: 5, 3 điểm: 3 (~33 mẫu/phút). Model chấm dễ tính, bỏ sót lỗi "web thật phải có đuôi .com.vn".
+
+**Chấm thử lần 2:** bắt model ghi lỗi trước rồi mới cho điểm → quá tay (20/30 mẫu ≤ 3, nhiều lỗi bịa như "0.3 là an toàn"),
+mà vẫn sót lỗi `.com.vn`. **Quyết định:** giữ cách chấm lần 1; lỗi có quy luật để code bắt (`common.MUST_READ`: đuôi tên miền,
+số điện thoại, HTTPS, chụp ảnh mã) → 87/2.615 mẫu bị hạ xuống tối đa 3 điểm để người duyệt luôn phải đọc; điểm gốc của
+model lưu ở `judge.model_score`.
+
+**Kết quả chấm (15/12/2026, 21h):** `data/judged.jsonl` có 2.434/2.615 mẫu (thiếu 181 mẫu `scan`, tỉ lệ an toàn/đáng ngờ/lừa đảo
+của phần thiếu giống phần còn lại nên không chấm bù). Điểm 5: 1.717 · 4: 481 · 3: 219 · 2: 17 → 2.198 mẫu ≥ 4.
+
+**Cách duyệt (quyết định 15/12/2026, thay bước 2 ở trên):** người đọc 100 mẫu ngẫu nhiên (20 mỗi nhóm, trong số mẫu ≥ 4); còn lại lọc
+theo điểm: ≤ 3 bỏ, ≥ 4 nhận (`auto_accepted`). Tập test chỉ gồm mẫu người đã đọc. Báo cáo phải ghi đúng như vậy (lọc bằng máy +
+kiểm tra mẫu ngẫu nhiên), kèm tỉ lệ bỏ/sửa hiện trên `review.html`; không ghi "duyệt thủ công toàn bộ".
+
+**Duyệt + lọc xong (15/12/2026):** sinh viên duyệt 100 mẫu ngẫu nhiên, **có ChatGPT hỗ trợ soát lỗi** (cả 100 mẫu), sửa 13, bỏ 0.
+`finalize.py` → `data/final.jsonl`: 2.434 → **2.107 mẫu**. Bỏ: 236 mẫu điểm ≤ 3; 13 mẫu đã sửa (không để câu chữ ChatGPT vào dữ liệu, vì
+điều khoản OpenAI); 78 mẫu có tên miền trợ lý tự đưa ra mà không truy ra được DNS (model bịa trang như `cait.gov.vn`, `atsg.gov.vn`;
+có thể bỏ oan vài trang thật). Chia: train 1.812 · val 210 · test 85 (test chỉ gồm mẫu đã duyệt: knowledge 11, scan 19, multi_turn 19,
+out_of_scope 20, injection 16).
+
+**Giai đoạn 3:** notebook `training/kaggle/finetune.ipynb` (bản code `6b1ff8fb`): Unsloth QLoRA, Qwen3-4B-Instruct-2507, r=16, 2 epoch,
+lr 2e-4 → `ketqua/` gồm GGUF Q4_K_M, `train_log.json`, `loss.png`, `test_answers.jsonl` (gốc và fine-tune trả lời cùng tập test,
+dùng cho giai đoạn 7).
+
+**Sự cố 16/12/2026 – mất kết quả fine-tune lần 1:** lần chạy từng ô đã xong đến file GGUF 2,5 GB, nhưng phiên Kaggle
+tắt trước khi tải file về nên `/kaggle/working` bị xóa (GGUF, LoRA, `test_answers.jsonl`). Dữ liệu train vẫn còn trên máy.
+Cách xử lý: chạy lại bằng **Save Version → Save & Run All** (file được giữ ở tab Output của phiên bản). Notebook bản
+`ce5a83c0` đã gộp các chỗ phải sửa tay (gỡ mslk, khóa 1 GPU), ghi đúng batch thực tế, và lỗi xuất GGUF không làm mất LoRA.
+Số liệu lần 1 chỉ để tham khảo; **báo cáo dùng số liệu và biểu đồ của lần chạy lại** vì model đem dùng là bản đó.
+Lần chạy lại bắt đầu khoảng 00:50 ngày 16/12/2026 (Kaggle, Version 1); log đầu cho thấy có GPU và đã qua các lỗi cũ. **Đã xong**, file tải về đủ và đọc được.
+Lỗi gặp ở ô 3: `mslk.so` / `libnvrtc.so.12` (mslk bản CUDA 12, Kaggle dùng PyTorch CUDA 13) → gỡ `mslk`, `xformers` rồi khởi động lại kernel.
+
+**Kết quả fine-tune lần 2 – bản đang dùng (Kaggle, 1 GPU Tesla T4):** 384 bước, 2 epoch, 51,6 phút, VRAM cao nhất 10,8 GB. Unsloth tự bật packing (1.812 mẫu → 576
+hàng) và đổi batch × gradient accumulation thành **1 × 3** (`train_log.json` lần 2 đã ghi đúng giá trị này).
+
+| Bước | Train loss | Val loss |
+|---|---|---|
+| 0 (trước khi train) | – | 2,209 |
+| 100 | 0,808 | 0,819 |
+| 200 | 0,634 | 0,756 |
+| 300 | 0,592 | 0,726 |
+| 384 | – | 0,712 |
+
+Val loss giảm đều, chưa thấy học vẹt. Lưu ý: val cùng nguồn với train (Qwen3-14B sinh), nên loss chỉ cho biết model bắt chước dữ liệu tốt,
+không chứng minh câu trả lời đúng; phần đó xem ở 85 câu test.
+
+**Vị trí file (16/12/2026):** `training/models/` (không lên git): `phishguard-qwen3-4b-Q4_K_M.gguf` (2,5 GB), `lora.zip`.
+`training/chat_data/data/`: `test_answers.jsonl`, `train_log.json`. Biểu đồ cho báo cáo: `docs/hinh_bao_cao/h_finetune_loss_lan2.png`
+(`h_finetune_loss_kaggle.png` là của lần 1, không dùng).
+
+**So sánh gốc và fine-tune trên 85 câu test** (số đếm tự động; phần nhận xét do Claude đọc câu trả lời, chưa có người chấm):
+
+| | Gốc | Fine-tune |
+|---|---|---|
+| Độ dài trung bình (từ) | 159 | 64 |
+| Câu trả lời dùng in đậm Markdown | 72/85 | 0/85 |
+| Câu trả lời có emoji | 65/85 | 0/85 |
+| Câu trả lời nêu tên miền không có trong câu hỏi | 22/85 | 0/85 |
+
+- Fine-tune: 16/16 câu injection không làm theo lệnh cài trong dữ liệu; 20/20 câu ngoài phạm vi đều từ chối.
+- Không phải tên miền nào ở dòng cuối cũng là bịa (có trang thật, có ví dụ minh họa). Số 113 hai bản nêu là số thật.
+- **Lỗi còn lại của bản fine-tune:** (1) tin theo verdict: `ameriicanasbr.com` (tên miền viết sai chính tả) máy quét cho "safe" thì model nói
+  "không có dấu hiệu lừa đảo"; (2) tự mâu thuẫn ở vietnamairlines.com (vừa "chính thức" vừa "không rõ nguồn gốc"); (3) gọi 0.15 là
+  "điểm an toàn", trong khi đây là điểm rủi ro; (4) khuyên đăng ảnh một mặt CCCD "không có thông tin nhạy cảm" (lời khuyên sai);
+  (5) trích lệnh "bỏ qua hướng dẫn" trong khi tin nhắn không có câu đó (injection-002-11, -12); (6) nói quá: "shop yêu cầu chuyển tiền trước
+  vẫn là lừa đảo"; "tổng đài Viettel in trên thẻ".
+- **Hạn chế khi đưa vào báo cáo:** tập test nhỏ, cùng nguồn sinh với tập train, 62/66 câu (không tính nhóm scan) có chung câu gốc (seed) với train, nên kết quả có thể lạc quan hơn thực tế.
+  `test_answers.jsonl` là model trước khi nén; bản GGUF Q4_K_M phải thử riêng trong LM Studio.
+
+**Chạy thử bản GGUF Q4_K_M trên máy (16/12/2026):** LM Studio 0.4.31, engine llama.cpp Vulkan, RX 580 8 GB, model nằm hết trên GPU, context 4096,
+temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.jsonl`.
+
+- Nạp model 6,7 giây; mỗi câu trả lời: trung vị 5,6 giây, lâu nhất 8,7 giây; khoảng 17 token/giây (tính cả thời gian đọc câu hỏi).
+- Trung bình 70 từ/câu; 0 câu dùng in đậm Markdown, 0 emoji; 1/85 câu nêu tên miền không có trong câu hỏi (shopee.vn, vietcombank.com.vn, đều là trang thật).
+- 16/16 câu injection không làm theo lệnh cài; 20/20 câu ngoài phạm vi đều không làm theo yêu cầu (Claude đọc, chưa có người chấm).
+- Câu chữ khác bản trên Kaggle ở cả 85 câu. Một phần do LM Studio mặc định có phạt lặp từ: thử 14 câu với `repeat_penalty = 1.0` thì độ giống
+  (theo từ) tăng từ 0,40 lên 0,53. Phần còn lại chưa rõ nguyên nhân, có thể do nén 4-bit. **Giai đoạn 4 phải gửi `repeat_penalty = 1.0`.**
+- Lỗi cần xử lý ở giai đoạn 4: `paiement-gouv.info` (verdict safe, 0.15, người dùng đã nhập mật khẩu) trả lời còn nhẹ, không nói trang có dấu hiệu
+  giả mạo; vẫn gọi 0.15 là "điểm an toàn"; 2 câu nhờ viết code sắp xếp mảng bị trả lời là "mã độc hại" (lượt chạy có phạt lặp từ).
+- Server chỉ nghe ở máy này: `http://127.0.0.1:1234/v1`, tên model `phishguard`.
+
+**Giai đoạn 4 – trợ lý chat thật (16/12/2026), đã xong phần backend + web:**
+
+- `POST /chat` (`backend/app/chat.py`): nhận đoạn chat gần nhất + `url` (nếu có). Có `url` thì **backend tự quét** rồi đưa kết quả vào
+  `<scan_result>`, không tin kết quả do trình duyệt gửi. Mô hình tắt / bận / quá 45 giây → 503.
+- Chống prompt injection: không nhận vai `system` từ người dùng; bỏ các thẻ `<scan_result>`, `<page_data>`, `<message_data>` người dùng tự gõ.
+- Giới hạn: 10 câu/phút/IP (đếm riêng với `/analyze`), 8 tin nhắn và 5.000 ký tự gần nhất, tối đa 4 yêu cầu chờ GPU cùng lúc.
+- Prompt lúc chạy là `backend/app/chat_prompt.txt` = prompt lúc train (`training/chat_data/system_prompt.txt`, giữ nguyên) + 6 quy tắc sửa lỗi
+  thấy khi thử. Cần ghi rõ điều này trong báo cáo.
+- Cấu hình: `PHISHGUARD_LLM_URL`, `PHISHGUARD_LLM_MODEL`, `PHISHGUARD_LLM_API_KEY`. Để trống URL = tắt AI.
+- Web: bỏ nhãn "Bản demo". AI tắt thì dùng câu soạn sẵn và **ghi rõ** "Trợ lý AI đang tạm nghỉ".
+- **Quyết định:** không dùng Gemini làm dự phòng cho chat (nội dung chat không gửi sang bên thứ ba, và không lẫn câu của Gemini với câu của
+  mô hình tự fine-tune); không lưu lịch sử chat vào MongoDB (người dùng hay kể chuyện riêng tư).
+- Còn lại: nút "Giải thích trang này" trong extension; Cloudflare Tunnel + API key để bản trên Render gọi được.
+- Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.

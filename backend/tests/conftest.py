@@ -10,6 +10,7 @@ def no_real_gemini(monkeypatch):
     Test nào cần Gemini thì dùng fixture `gemini` (Gemini giả)."""
     monkeypatch.setattr(settings, "gemini_api_key", "")
     monkeypatch.setattr(settings, "safe_browsing_key", "")
+    monkeypatch.setattr(settings, "llm_url", "")
 
 
 @pytest.fixture(autouse=True)

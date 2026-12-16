@@ -48,10 +48,9 @@ Sửa code ở đây xong thì chạy `python training/kaggle/build_notebook.py`
 **Chấm sơ bộ (LLM-as-judge) để đỡ đọc hết:** `to_review.jsonl` (bản nháp đã bỏ trùng) → notebook
 `training/kaggle/judge_drafts.ipynb` (Qwen3-32B chấm 1–5 theo `common.FACTS` + tiêu chí từng nhóm, `judge.py`)
 → `data/judged.jsonl`. Mở file đó trong `review.html`:
-1. ① đọc kỹ mọi mẫu điểm ≤ 3 (sửa hoặc bỏ);
-2. ② kiểm tra ngẫu nhiên ≥ 10% mẫu điểm ≥ 4 — thấy model chấm bỏ sót nhiều lỗi thì đọc thêm;
-3. ③ "Chấp nhận phần còn lại": mẫu được đánh dấu `auto_accepted` (báo cáo ghi rõ "duyệt thủ công có máy hỗ trợ");
-   `check.py` không đưa mẫu này vào tập test.
+1. Bộ lọc "Đọc 100 mẫu": đọc 20 mẫu ngẫu nhiên mỗi nhóm (điểm ≥ 4), duyệt / sửa / bỏ; trang hiện tỉ lệ bỏ/sửa;
+2. "Lọc phần còn lại theo điểm": ≤ 3 bỏ, ≥ 4 nhận và đánh dấu `auto_accepted`;
+3. "Tải về reviewed.jsonl" → `finalize.py` (lọc điểm thấp, tên miền bịa) → `check.py data/final.jsonl --split`: tập test chỉ gồm mẫu người đã đọc.
 Không dùng Claude/Gemini để chấm hay sửa dữ liệu train (điều khoản của cả hai hạn chế dùng để phát triển model khác).
 
 Khi duyệt, chú ý các mẫu có cờ ⚑: số điện thoại / đường link phải có thật (tốt nhất là xóa, hướng dẫn dùng kênh

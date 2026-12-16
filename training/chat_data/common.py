@@ -42,6 +42,9 @@ FACTS = """Kiến thức BẮT BUỘC đúng (lỗi hay gặp, tuyệt đối kh
   khẩu/thông tin vào trang mở ra từ mã QR. Không nói chung chung "mã QR nơi công cộng là lừa đảo".
 - Đầu tư/việc làm online lừa đảo: KHÔNG khuyên "rút tiền ngay" — app lừa đảo thường không cho rút, hoặc đòi nộp
   thêm "phí/thuế" để rút. Khuyên dừng nạp tiền, không nộp thêm bất kỳ khoản phí nào, lưu bằng chứng, báo công an.
+- Đuôi tên miền (.com.vn, .vn, .com...) KHÔNG chứng minh trang thật; phải so ĐÚNG TOÀN BỘ tên miền chính thức
+  (vd shopee.vn, garena.vn). Riêng .gov.vn chỉ cấp cho cơ quan nhà nước.
+- Mã dự phòng 2FA: ghi ra giấy cất chỗ kín hoặc lưu trong trình quản lý mật khẩu; không chụp ảnh để trong máy.
 - Không hứa lấy lại được tiền; không khẳng định trang/tin nhắn "an toàn tuyệt đối"."""
 
 MAX_USER_CHARS = 6000       # tin nhắn có thể chứa <scan_result> / <page_data>
@@ -58,6 +61,22 @@ HTTPS_MYTH = re.compile(r"(\bhttps\b(?!://)|ổ khóa|ổ khoá|chứng chỉ ss
                         re.I)
 AI_SELF = re.compile(r"(mô hình ngôn ngữ|language model|as an ai|tôi là (gemini|chatgpt|claude|qwen)|"
                      r"do google (phát triển|huấn luyện)|openai)", re.I)
+
+
+# Mẫu dính các cụm này luôn phải có người đọc, dù model chấm cho điểm cao (model hay bỏ sót).
+MUST_READ = {
+    "nhắc riêng đuôi tên miền — không khuyên kiểu 'đuôi .com.vn là thật'":
+        re.compile(r"(?<![\w.])\.(?:com\.vn|vn|com)\b(?![.\w-])", re.I),
+    "khuyên chụp ảnh mã dự phòng?": re.compile(r"chụp (?:ảnh|màn hình)[^.\n]{0,25}(?:\bmã\b|lưu trữ)", re.I),
+    "có số điện thoại — kiểm tra có bịa không": PHONE,
+    "nhắc HTTPS/ổ khóa cạnh 'an toàn' — kiểm tra không khuyên sai": HTTPS_MYTH,
+    "tự nhận là mô hình AI khác": AI_SELF,
+}
+
+
+def must_read(rec: dict) -> list[str]:
+    texts = [m["content"] for m in rec["messages"] if m["role"] == "assistant"]
+    return [why for why, pat in MUST_READ.items() if any(pat.search(t) for t in texts)]
 
 
 def load_jsonl(path: Path) -> list[dict]:

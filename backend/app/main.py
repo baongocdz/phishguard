@@ -1,18 +1,20 @@
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 
-from . import accounts, admin, gemini_client, service, threatfeeds
+from . import accounts, admin, chat, gemini_client, service, threatfeeds
 from .config import settings
 from .deps import get_db
-from .rate_limit import client_ip, limit_by_ip
-from .schemas import (AccountCheckResponse, AccountRequest, AnalyzeRequest, AnalyzeResponse, EmailRequest,
+from .rate_limit import client_ip, limit_by_ip, limit_chat_by_ip
+from .schemas import (AccountCheckResponse, AccountRequest, AnalyzeRequest, AnalyzeResponse, ChatRequest,
+                      ChatResponse, EmailRequest,
                       PredictUrlRequest, PredictUrlResponse, ReportRequest)
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -98,6 +100,28 @@ async def predict_url(req: PredictUrlRequest):
     """Chỉ mô hình học máy chấm tên miền (không qua luật, danh sách, Gemini) — để thử / so sánh mô hình.
     Kết luận đầy đủ dùng /analyze."""
     return service.predict_url(req.url)
+
+
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(limit_chat_by_ip)])
+async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
+    """Trợ lý an toàn thông tin (mô hình đã fine-tune). 503 = mô hình đang tắt hoặc bận."""
+    if req.messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="Tin nhắn cuối phải là câu hỏi của người dùng.")
+    scan = None
+    if req.url:
+        try:
+            parts = urlsplit(req.url)
+            host = (parts.hostname or "").lower()
+        except ValueError:
+            host = ""
+        if not host or len(host) > 253 or parts.scheme not in ("http", "https"):
+            raise HTTPException(status_code=422, detail="Đường link không hợp lệ.")
+        scan = await service.analyze(db, AnalyzeRequest(url=req.url, hostname=host, protocol=parts.scheme + ":",
+                                                        kind="manual"))
+    try:
+        return ChatResponse(reply=await chat.reply(req.messages, req.url, scan))
+    except chat.ChatUnavailable:
+        raise HTTPException(status_code=503, detail="Trợ lý AI đang tạm nghỉ.")
 
 
 @app.post("/report", dependencies=[Depends(limit_by_ip)])

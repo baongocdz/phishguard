@@ -97,15 +97,18 @@ def main() -> None:
     for c in CATEGORIES:  # chia theo từng nhóm để tập nào cũng đủ loại
         rs = sorted((r for r in pool if r["category"] == c), key=lambda r: r["id"])
         rnd.shuffle(rs)
-        # Tập test là thước đo cuối cùng: ưu tiên mẫu NGƯỜI đã đọc, không lấy mẫu "chấp nhận theo điểm" của model chấm.
+        # Tập test là thước đo cuối cùng: CHỈ lấy mẫu người đã đọc, không lấy mẫu "chấp nhận theo điểm" của model chấm.
         rs.sort(key=lambda r: bool(r.get("auto_accepted")))  # sort ổn định: giữ thứ tự ngẫu nhiên trong mỗi loại
-        n_test, n_val = round(len(rs) * 0.1), round(len(rs) * 0.1)
+        human = sum(1 for r in rs if not r.get("auto_accepted"))
+        n_test, n_val = min(human, max(20, round(len(rs) * 0.1))), round(len(rs) * 0.1)
+        if n_test < 20:
+            print(f"  ⚠ {c}: chỉ có {n_test} mẫu người đọc cho tập test (nên ≥ 20)")
         parts["test"] += rs[:n_test]
         parts["val"] += rs[n_test:n_test + n_val]
         parts["train"] += rs[n_test + n_val:]
-    auto_in_test = sum(1 for r in parts["test"] if r.get("auto_accepted"))
-    print(f"Chấp nhận theo điểm (không đọc): {sum(1 for r in pool if r.get('auto_accepted'))} mẫu; "
-          f"trong tập test: {auto_in_test}" + (" ⚠ nên đọc thêm cho đủ tập test" if auto_in_test else ""))
+    print(f"Chấp nhận theo điểm (không đọc): {sum(1 for r in pool if r.get('auto_accepted'))} mẫu "
+          f"(không mẫu nào vào tập test)")
+    print(f"Tập test: {sum(1 for r in parts['test'] if r.get('ai_assisted'))}/{len(parts['test'])} mẫu người duyệt có hỏi thêm AI")
     for name, rs in parts.items():
         rnd.shuffle(rs)
         if name != "test":  # file để fine-tune: thêm system prompt, chỉ giữ messages
