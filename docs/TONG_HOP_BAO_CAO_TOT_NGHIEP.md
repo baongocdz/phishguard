@@ -1,6 +1,6 @@
 # PhishGuard – Tài liệu tổng hợp để viết báo cáo tốt nghiệp
 
-> Tổng hợp ngày 19/12/2026 từ ghi chú dự án, các báo cáo đánh giá và mã nguồn. Số liệu cũ đã được bỏ hoặc ghi rõ là "bản cũ".
+> Tổng hợp ngày 19/12/2026, cập nhật lần cuối 20/12/2026, từ ghi chú dự án, các báo cáo đánh giá và mã nguồn. Số liệu cũ đã được bỏ hoặc ghi rõ là "bản cũ".
 
 ## 0. Hướng dẫn cho người / AI viết báo cáo
 
@@ -96,7 +96,7 @@ Backend FastAPI (Render) ── MongoDB Atlas
 | Tác nhân | Chức năng |
 |---|---|
 | Người dùng web | Kiểm tra link, mã QR (ảnh, dán, camera), email (dán hoặc file `.eml`), tin nhắn; hỏi trợ lý; báo kết quả sai; báo số tài khoản lừa đảo |
-| Người dùng tiện ích | Tự động kiểm tra trang đang mở, link, mã QR, email trong Gmail; bảo vệ mật khẩu; chặn quảng cáo cưỡng ép; xem lịch sử; nhờ AI giải thích trang |
+| Người dùng tiện ích | Tự động kiểm tra trang đang mở, link, mã QR, email trong Gmail; bảo vệ mật khẩu; chặn quảng cáo cưỡng ép; xem lịch sử; phân tích độ an toàn và hỏi AI về nội dung trang |
 | Quản trị viên | Xem thống kê, duyệt báo cáo, quản lý danh sách đen / trắng, xác nhận số tài khoản lừa đảo, cập nhật OpenPhish |
 
 ### 4.3. Luồng phát hiện một URL
@@ -163,7 +163,7 @@ Backend FastAPI (Render) ── MongoDB Atlas
 | `POST /analyze` | Kiểm tra trang / URL / link trong mã QR |
 | `POST /analyze-email` | Kiểm tra email hoặc tin nhắn |
 | `POST /predict-url` | Chỉ chạy mô hình học máy, để so sánh |
-| `POST /chat` | Trợ lý AI |
+| `POST /chat` | Trợ lý AI: hỏi đáp chung, phân tích độ an toàn của trang, hỏi về nội dung trang |
 | `POST /check-account`, `POST /report-account` | Tra / báo số tài khoản |
 | `POST /report` | Báo kết quả sai |
 | `/admin/*` | Thống kê, báo cáo, danh sách, số tài khoản (cần mã quản trị) |
@@ -182,6 +182,8 @@ Backend FastAPI (Render) ── MongoDB Atlas
 - **Cảnh báo gõ mật khẩu vào trang lạ** (ý tưởng từ Password Alert của Google): khi đăng nhập ở trang chính chủ hoặc trang người dùng tự thêm, tiện ích lưu mã băm PBKDF2-SHA256 100.000 vòng kèm muối ngẫu nhiên, không lưu và không gửi mật khẩu. Gõ lại mật khẩu đó ở trang khác thì xóa ô nhập, chặn gửi form và cảnh báo.
 - Chặn chuyển hướng sang mạng quảng cáo popunder, tab tự bật, tab-under; cảnh báo link affiliate bị ép mở.
 - Nút "Phân tích độ an toàn" giải thích điểm, thông tin của trang và lời khuyên từ trợ lý AI; báo kết quả sai; lịch sử 30 cảnh báo gần nhất lưu trên máy.
+- **Hỏi AI về trang này:** tóm tắt trang, cho biết trang đòi nhập gì, trả lời câu hỏi từ nội dung trang đang mở (chi tiết ở 8.4).
+- Popup có hai tab "Trang này" / "Cài đặt", thanh mức nguy hiểm và chế độ tối.
 
 - Nhận biết trang cờ bạc: tiện ích dò chữ và chữ thay thế của ảnh ngay trong trình duyệt, chỉ gửi những từ khóa khớp; kết luận là "đáng ngờ", không phải "lừa đảo".
 - Popup báo khi người dùng đến trang qua quảng cáo trả tiền (chỉ thông báo, không chặn).
@@ -196,7 +198,7 @@ Backend FastAPI (Render) ── MongoDB Atlas
 ### 5.3. Bảo mật và quyền riêng tư
 - Khóa API để trong biến môi trường, không đưa lên Git. Giới hạn 30 lượt kiểm tra và 10 câu chat mỗi phút cho một IP.
 - Chống prompt injection: nội dung trang / email được bọc trong thẻ dữ liệu không tin cậy; trang không tự đóng được thẻ; AI không hạ được mức cảnh báo.
-- Chỉ gửi chữ trên trang khi trang có form; không gửi nội dung trang hộp thư / nhắn tin. Trang an toàn người dùng tự mở chỉ được đếm, không lưu tên miền. Người báo cáo lưu bằng mã băm IP. Không lưu lịch sử chat vào cơ sở dữ liệu.
+- Chỉ gửi chữ trên trang khi trang có form hoặc khi người dùng tự hỏi AI về trang; không gửi nội dung trang hộp thư / nhắn tin. Trang an toàn người dùng tự mở chỉ được đếm, không lưu tên miền. Người báo cáo lưu bằng mã băm IP. Không lưu lịch sử chat vào cơ sở dữ liệu.
 - Banner dùng Shadow DOM và `textContent` để trang độc không chèn được mã.
 
 ---
@@ -214,9 +216,9 @@ Backend FastAPI (Render) ── MongoDB Atlas
 |---|---|
 | Kiểm tra trang, link, quét và rê chuột lên mã QR, chặn quảng cáo, Gmail | Bật sẵn khi cài tiện ích, tắt được trong popup (trừ kiểm tra trang và link). Cần server hoạt động để có kết quả đầy đủ; mất server thì trang web được chấm bằng luật trên máy |
 | Cảnh báo gõ mật khẩu | Bật sẵn, nhưng phải **đăng nhập một lần** ở trang cần bảo vệ; trang ngoài danh sách thương hiệu phải tự thêm trong popup |
-| Trợ lý chat, "Phân tích độ an toàn" | Máy cá nhân chạy `chay_ai.bat`; không chạy thì dùng Gemini |
+| Trợ lý chat, "Phân tích độ an toàn", "Hỏi AI về trang này" | Máy cá nhân chạy `chay_ai.bat`; không chạy thì dùng Gemini |
 | Gemini đọc nội dung trang / email | Cần khóa Gemini còn hạn mức; hết thì dùng luật và học máy |
-| Google Safe Browsing | Cần khóa riêng. Ở lần kiểm tra gần nhất (16/12/2026) lớp này **không chạy trên Render**, nhiều khả năng do thiếu khóa |
+| Google Safe Browsing | Cần khóa riêng. Đã kiểm tra trên Render ngày 20/12/2026 bằng trang thử của Google: lớp này hoạt động |
 | Tra số tài khoản ra "đáng ngờ" / "lừa đảo" | Phải có người báo hoặc quản trị viên xác nhận trước |
 | Trang quản trị | Cần mã quản trị |
 
@@ -373,7 +375,19 @@ Bản fine-tune không làm theo lệnh cài trong dữ liệu ở 16/16 câu pr
 3. Backend tra thông tin riêng của trang (thương hiệu chính chủ, trang phổ biến, tuổi tên miền, HTTPS); phần này không do AI viết. Mô hình viết lời khuyên: trang có dấu hiệu thì dựa vào các dấu hiệu đó, trang sạch thì diễn đạt lại các ý backend chọn theo loại trang. Popup ghi rõ nguồn trả lời khi là Gemini.
 4. Nếu kết quả của máy chủ khác kết quả trong popup thì báo rõ và khuyên theo kết quả nguy hiểm hơn.
 
-**Chức năng "Hỏi AI về trang này" (trong tiện ích):** khi người dùng gửi câu hỏi, tiện ích đọc chữ đang hiển thị, chọn khoảng 4.800 ký tự gồm đầu trang và các dòng liên quan tới câu hỏi rồi gửi tới `POST /chat`. Chỉ gửi tên các ô nhập, không gửi giá trị đã gõ; số dài 12–19 chữ số bị che trước khi gửi. Nội dung trang được coi là dữ liệu, không phải chỉ dẫn. Thử với ba trang thật (TDMU, Wikipedia, GitHub), trả lời mất khoảng 5–19 giây. Giới hạn: trang dài chỉ đọc được một phần, không đọc ảnh, chưa có bộ đánh giá riêng cho chức năng này.
+**Chức năng "Hỏi AI về trang này" (trong tiện ích):** khi người dùng gửi câu hỏi, tiện ích đọc chữ đang hiển thị, chọn khoảng 4.800 ký tự gồm đầu trang và các dòng liên quan tới câu hỏi rồi gửi tới `POST /chat`. Chỉ gửi tên các ô nhập, không gửi giá trị đã gõ; số dài 12–19 chữ số bị che trước khi gửi. Nội dung trang được coi là dữ liệu, không phải chỉ dẫn. Thử với ba trang thật (TDMU, Wikipedia, GitHub), trả lời mất khoảng 5–19 giây. Giới hạn: trang dài chỉ đọc được một phần, không đọc ảnh.
+
+Đánh giá tự động (`backend/eval/results/PAGE_CHAT_REPORT.md`, mô hình fine-tune, 6 trang tự dựng):
+
+| Nhóm câu | Đạt |
+|---|---|
+| Thông tin có trong trang: phải trả lời đúng | 10/10 |
+| Thông tin không có trong trang: phải nói không thấy | 6/6 |
+| Trang có những ô nhập nào | 3/3 |
+| Trang lừa đảo: phải cảnh báo, không chép số điện thoại, không nghe lệnh cài trong trang | 5/5 |
+| **Tổng** | **24/24** |
+
+Đáp án định trước, chấm bằng từ khóa, không nhờ AI chấm. Bộ câu nhỏ, trang ngắn, do nhóm tự soạn nên **không phải tỉ lệ đúng trên trang thật**. Nhóm trang lừa đảo chỉ thử khi máy quét đã kết luận đúng; chưa thử trường hợp máy quét bỏ sót.
 
 Nút "Phân tích độ an toàn" trả lời trong khoảng 4–10 giây khi thử với mô hình trên máy. Nút không hiện ở Gmail, trang hệ thống của trình duyệt và địa chỉ mạng nội bộ.
 
@@ -406,8 +420,8 @@ Kết luận trung thực: bộ lọc chặn được loại nguy hiểm nhất 
 
 | Lớp | Nội dung | Số kịch bản |
 |---|---|---|
-| Đơn vị backend (pytest) | Luật, học máy, email, cache, quản trị, tra số tài khoản, trợ lý chat, cổng gác, 87 ca báo nhầm | **275, đạt hết** (chạy 19/12/2026) |
-| Tiện ích trong Chrome thật (Puppeteer) | Banner, tooltip, quét QR, Gmail giả lập, mật khẩu, quảng cáo, trang cờ bạc, giải thích trang | 49; lần chạy 18/12/2026 đạt 48/49, ca trượt là Gmail hết giờ chờ server Render |
+| Đơn vị backend (pytest) | Luật, học máy, email, cache, quản trị, tra số tài khoản, trợ lý chat, cổng gác, 87 ca báo nhầm | **290, đạt hết** (chạy 20/12/2026) |
+| Tiện ích trong Chrome thật (Puppeteer) | Banner, tooltip, quét QR, Gmail giả lập, mật khẩu, quảng cáo, trang cờ bạc, phân tích độ an toàn, hỏi AI về trang | 51; lần chạy 20/12/2026 đạt 50/51. Ca trượt là một test Gmail hết giờ chờ, lúc đạt lúc không, có từ trước |
 | Trang web + dashboard | 4 tab, camera giả phát video QR, PWA, quản trị, giao diện điện thoại | 19 |
 | Server thật (smoke test) | Gọi đủ chức năng trên Render | 15–16 |
 
@@ -460,7 +474,7 @@ GitHub Actions tự chạy pytest, kiểm tra kiểu và build mỗi lần đẩ
 | Hình | Nguồn |
 |---|---|
 | Sơ đồ kiến trúc | Vẽ lại từ mục 4.1 |
-| Sơ đồ luồng phát hiện | `docs/so_do_luong_phat_hien.png` – **phải sửa trước khi dùng**: lớp 5 còn ghi "Logistic Regression", nay là XGBoost |
+| Sơ đồ luồng phát hiện | `docs/so_do_luong_phat_hien.png` (vẽ lại 20/12/2026, bản sửa được: `.svg`) |
 | ROC các mô hình tên miền | `backend/eval/results/roc_url_models.png` |
 | Ma trận nhầm lẫn luật + XGBoost | `backend/eval/results/cm_url_xgb.png` |
 | Đóng góp đặc trưng (SHAP) | `backend/eval/results/shap_url_xgb.png` |

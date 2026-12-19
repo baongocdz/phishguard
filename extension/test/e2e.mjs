@@ -487,7 +487,7 @@ await test("Popup: quét QR → đọc đủ 10 mã (ngoài màn hình, 6 mã/1 
   // Popup thật mở khi bấm icon; ở đây mở popup trong cửa sổ riêng và chỉ định cửa sổ cần quét (?win=).
   const winId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].windowId);
   const before = new Set(browser.targets());
-  await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 360, height: 600 }), extId, winId);
+  await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 480, height: 600 }), extId, winId);
   const popTarget = await browser.waitForTarget((t) => !before.has(t) && t.url().includes("popup.html"), { timeout: 10000 });
   const pop = await popTarget.page();
   const logs = [];
@@ -603,7 +603,7 @@ await test("VietQR: STK bị tố cáo → popup báo Lừa đảo, báo STK g�
   await sleep(500);
   const winId = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].windowId);
   const before = new Set(browser.targets());
-  await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 360, height: 600 }), extId, winId);
+  await worker.evaluate((id, wid) => chrome.windows.create({ url: `chrome-extension://${id}/popup.html?win=${wid}`, type: "popup", width: 480, height: 600 }), extId, winId);
   const pop = await (await browser.waitForTarget((t) => !before.has(t) && t.url().includes("popup.html"), { timeout: 10000 })).page();
   try {
     await pop.waitForSelector("#scan-qr");

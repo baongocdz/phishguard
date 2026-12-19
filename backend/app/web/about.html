@@ -26,7 +26,7 @@
   .step span { color: var(--muted); font-size: 14px; }
   .step.ai .n { background: #00838f; } .step.ml .n { background: #7b1fa2; } .step.list .n { background: #455a64; }
   @media (max-width: 640px) { .step { grid-template-columns: 34px 1fr; } .step span { grid-column: 2; } }
-  .imgs { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 12px; align-items: start; }
+  .imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
   .imgs img { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
   @media (max-width: 900px) { .imgs { grid-template-columns: 1fr 1fr; } }
   .best td { font-weight: 700; }
@@ -73,23 +73,20 @@
     100% URL hợp lệ có dạng <code>https://www.&lt;domain&gt;</code> — dùng URL đầy đủ sẽ cho kết quả ~100% vô nghĩa.
     FPR = tỉ lệ trang thật bị chặn nhầm.</p>
   <div class="card table-wrap"><table id="metrics"></table></div>
-  <p class="muted">Bảng trên so sánh các phương pháp với mô hình tên miền đời đầu. Bản đang chạy dùng XGBoost, kết hợp với bộ luật đạt
-    <b>Precision 0,991 · Recall 0,656 · F1 0,790 · chặn nhầm 0,4%</b> trên cùng tập test.</p>
-  <p class="muted">Trên mẫu 59 tên miền, mô hình học máy đạt độ chính xác ngang Gemini (0,797) nhưng nhanh hơn khoảng 80.000 lần và miễn phí
+  <p class="muted">Trên mẫu 59 tên miền, mô hình học máy đời đầu (Logistic Regression) đạt độ chính xác ngang Gemini (0,797) nhưng nhanh hơn khoảng 80.000 lần và miễn phí
     — vì vậy hệ thống chỉ hỏi Gemini khi thật sự cần.</p>
   <p class="muted">Mô hình email/tin nhắn (tập test 4.028 văn bản tiếng Anh): <b>Precision 0,974 · Recall 0,958 · F1 0,966 · ROC-AUC 0,996 · chặn nhầm 1,6%</b>.
     Tin nhắn tiếng Việt do bộ luật (từ khóa tiếng Việt) và Gemini đảm nhận.</p>
   <div class="imgs">
-    <img src="/eval/roc.png" alt="Đường ROC của các phương pháp">
-    <img src="/eval/cm_rules.png" alt="Ma trận nhầm lẫn: bộ luật">
-    <img src="/eval/cm_ml.png" alt="Ma trận nhầm lẫn: học máy">
-    <img src="/eval/cm_combined.png" alt="Ma trận nhầm lẫn: kết hợp">
+    <img src="/eval/roc_url_models.png" alt="Đường ROC của các mô hình tên miền">
+    <img src="/eval/cm_url_xgb.png" alt="Ma trận nhầm lẫn: luật kết hợp XGBoost">
+    <img src="/eval/cm_text_ml.png" alt="Ma trận nhầm lẫn: mô hình email, tin nhắn">
   </div>
 
   <h2>Bảo mật & quyền riêng tư</h2>
   <div class="grid3">
     <div class="card feat"><h3>Không lộ khóa</h3><p>API key nằm trong biến môi trường, không có trong mã nguồn.</p></div>
-    <div class="card feat"><h3>Tối thiểu dữ liệu</h3><p>Chỉ gửi chữ trên trang khi có form; không gửi hộp thư/nhắn tin; không lưu URL đầy đủ hay nội dung email.</p></div>
+    <div class="card feat"><h3>Tối thiểu dữ liệu</h3><p>Chỉ gửi chữ trên trang khi có form hoặc khi bạn tự hỏi AI về trang; không gửi hộp thư/nhắn tin; không lưu URL đầy đủ hay nội dung email.</p></div>
     <div class="card feat"><h3>Chống tấn công</h3><p>Chống prompt injection, giới hạn 30 lượt/phút mỗi IP, cảnh báo hiển thị bằng Shadow DOM + textContent.</p></div>
   </div>
 </main>
@@ -112,8 +109,14 @@ fetch("/public-stats").then((r) => r.json()).then((s) => {
   document.getElementById("kpis").replaceChildren(...kpis.map(([v, l]) =>
     el("div", { class: "kpi" }, el("div", { class: "v" }, v), el("div", { class: "l" }, l))));
   const cols = ["Phương pháp", "Precision", "Recall", "F1", "ROC-AUC", "FPR"];
-  const rows = s.metrics.map((m) => el("tr", { class: m["Phương pháp"].startsWith("Kết hợp") ? "best" : "" },
-    cols.map((c) => el("td", {}, c === "FPR" ? `${(m[c] * 100).toFixed(1)}%` : m[c]))));
+  // Số liệu từ eval/results/URL_MODEL_REPORT.md (cùng tập test 43.808 tên miền).
+  const metrics = [
+    ["Chỉ bộ luật", "0,975", "0,028", "0,054", "0,612", "0,0%"],
+    ["Chỉ XGBoost", "0,954", "0,724", "0,824", "0,921", "2,2%"],
+    ["Luật + Logistic Regression (bản đầu)", "0,986", "0,641", "0,777", "0,847", "0,6%"],
+    ["Luật + XGBoost (đang chạy)", "0,991", "0,656", "0,790", "0,837", "0,4%"],
+  ];
+  const rows = metrics.map((m, i) => el("tr", { class: i === 3 ? "best" : "" }, m.map((v) => el("td", {}, v))));
   document.getElementById("metrics").replaceChildren(el("tr", {}, cols.map((c) => el("th", {}, c))), ...rows);
 }).catch(() => {});
 </script>

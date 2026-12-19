@@ -75,6 +75,29 @@
 | **Nút "Phân tích độ an toàn"** (tên cũ "Giải thích trang này", đổi 20/12/2026) | `src/popup.ts` → `setupExplain`, `scoreLines`, `src/analyzer.ts` → `explainPage`, backend `/chat` + `app/page_facts.py` | Đổi tên vì tên cũ dễ hiểu là tóm tắt nội dung trang. Hiện 3 phần: **Vì sao có điểm này** (tính trong tiện ích từ kết quả đang hiện), **Về trang này** (code tra: thương hiệu chính chủ, Tranco, tuổi tên miền, HTTPS, ô mật khẩu; tiêu đề chỉ hiện tại chỗ, không gửi đi), **Nên làm gì** (AI). Trang sạch: code chọn ý theo loại trang (`TIPS`), AI chỉ diễn đạt lại và không nhận `<scan_result>`, vì trước đó trang nào cũng ra cùng một câu. AI tắt thì vẫn có hai phần đầu. Chỉ gửi địa chỉ trang, số biểu mẫu, có ô mật khẩu hay không. Máy chủ chấm **khác** popup → báo rõ. Phần sau `?` của link không đưa cho AI. Popup gọi thẳng máy chủ, không qua background, vì Chrome tắt service worker khi một fetch chờ quá 30 giây. Không hiện ở mạng nội bộ, Gmail. Mất khoảng 4–10 giây với mô hình ở máy |
 | Lịch sử cảnh báo (30 dòng) | `src/background.ts` → `addHistory`, popup | Chỉ lưu trên máy (`chrome.storage.local`) |
 
+#### Quét mã QR hoạt động thế nào (bản tóm tắt để trình bày, 20/12/2026)
+**Công nghệ:** thư viện mã nguồn mở **jsQR 1.4.0** (JavaScript), đọc mã ngay trong trình duyệt. Ảnh không gửi lên máy chủ, đọc mã không cần AI.
+jsQR chỉ đổi hình thành chữ; tìm nhiều mã cùng lúc và xét nội dung mã là phần nhóm tự làm.
+
+**Ba cách quét:** (1) nút "Quét mã QR trên trang" trong popup; (2) rê chuột lên mã; (3) trang web: tải / kéo thả ảnh, Ctrl+V, camera.
+
+**Các bước khi bấm nút trong popup:**
+1. Lấy ảnh từ hai nguồn: ảnh trong trang (cả phần chưa cuộn tới) và ảnh chụp phần đang hiện (bắt được mã trong video đang thấy).
+2. jsQR mỗi lần chỉ trả một mã → cắt từng vùng để đọc, đọc xong thì tô trắng mã đó rồi tìm tiếp.
+3. Gộp mã trùng, chấm từng mã, đưa mã nguy hiểm lên đầu. Không có mã nào thì báo "Không thấy mã QR nào" kèm số ảnh đã xem.
+
+**Xét nội dung mã:**
+| Trong mã có | Cách xét |
+|---|---|
+| Link web | Chấm qua `/analyze` như mọi link khác |
+| VietQR | Tách ngân hàng, STK, tên, số tiền → `/check-account`: quản trị viên xác nhận → lừa đảo; từ 3 người khác nhau báo trong 90 ngày → đáng ngờ; còn lại "chưa bị báo", không gọi là an toàn |
+| Wi-Fi, gọi điện, email, mở ứng dụng | Chỉ giải thích và nhắc cẩn thận, không chấm điểm |
+
+**Giới hạn:** mã mờ, quá nhỏ, bị che nhiều có thể không đọc được; trang web mỗi lần chỉ đọc một mã; STK lừa đảo chưa ai báo thì chưa phát hiện được;
+không biết mã ngoài đời có bị dán đè không, chỉ xét được nội dung bên trong mã.
+
+**Nói gọn:** "Nhóm dùng thư viện jsQR để đọc mã ngay trên trình duyệt. Phần nhóm tự làm là tìm nhiều mã cùng lúc trên trang, rồi kiểm tra link và số tài khoản bên trong mã."
+
 ### Backend (`backend/`, FastAPI)
 | Endpoint | Làm gì |
 |---|---|
@@ -170,7 +193,7 @@ Khóa cache email gồm cả danh sách link.
 ### Test (4 lớp)
 | Lớp | Lệnh | Kiểm tra gì | Số kịch bản |
 |---|---|---|---|
-| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến, **tra STK VietQR**, trợ lý chat, cổng gác AI | 275 |
+| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến, **tra STK VietQR**, trợ lý chat, cổng gác AI, thông tin trang, hỏi AI về trang | 290 |
 | Extension trong Chrome thật | `cd extension` → `npm run build` → `npm run e2e` | Banner, tooltip, chặn quảng cáo (danh sách + **tab tự bật của mạng lạ** + URL `utm_medium=…popup…`), affiliate, "Mở lần này", công tắc, popup, **Gmail giả lập** (cả mở thư khác không F5), **tab-under, cửa sổ nhỏ**, không chặn nhầm Back/form, **quét QR trong popup** (trang 10 mã: ảnh khác tên miền, canvas VietQR, PNG nền trong suốt, SVG phải cuộn mới thấy, 6 mã trong 1 ảnh; chạy trên bản sao `dist-e2e/` có quyền `<all_urls>` vì Puppeteer không bấm được icon), **rê chuột lên mã QR** (tooltip, đổi mã, rời ảnh thì tắt, ảnh thường không hiện), **STK VietQR bị tố cáo** (popup + tooltip; giả lập `fetch` trong service worker nên không cần backend mới), **cảnh báo mật khẩu** (nhớ mã băm, gõ ở trang khác → cảnh báo + xóa ô + chặn form, mật khẩu khác không báo, "đây là trang của tôi", dùng chung mật khẩu, nút "Hiện", trang pages.dev), **nút Giải thích trang này**, **trang cờ bạc**. `ONLY="Mật khẩu" npm run e2e` → chỉ chạy test có chữ đó | 49 (thêm 1 khi `CHAT_LIVE=1`) |
 | Trang web + dashboard | bật backend ở máy → `npm run web-test -- http://localhost:8000 <mã quản trị>` | 4 tab (tải ảnh QR thật), **VietQR → tra STK, không coi là link**, **camera giả phát video QR**, PWA, báo sai, /about, dashboard (cả **STK bị tố cáo**: xác nhận/gỡ/dọn), OpenPhish, giao diện 390px. Muốn không đụng Atlas: chạy MongoDB tạm `docker run -d --name pg-test-mongo -p 27099:27017 mongo:7`, backend với `PHISHGUARD_MONGO_URI=mongodb://localhost:27099 PHISHGUARD_DB_NAME=phishguard_test PHISHGUARD_ADMIN_TOKEN=test-admin` (thêm `PYTHONUTF8=1` khi chạy `scripts.seed`) | 19 |
 | Server thật | `cd backend` → `.venv\Scripts\python -m scripts.smoke [--admin <mã>]` | Gọi đủ chức năng trên Render | 15–16 |
@@ -270,6 +293,11 @@ Khóa cache email gồm cả danh sách link.
 - OpenPhish chỉ chặn theo tên máy: trang lừa đảo đặt trên dịch vụ lớn (vd docs.google.com/forms) không chặn được.
 - Extension mới thử trên Chrome; Edge/Cốc Cốc cùng nhân Chromium nên về nguyên tắc chạy được — **thử trước khi nói khi bảo vệ**.
 - Database thử nghiệm và database chạy thật là **một** (Atlas) → chạy thử ở máy cũng ghi vào dashboard.
+
+- **Đã xác nhận trên Render (20/12/2026):** Google Safe Browsing chạy (thử bằng `testsafebrowsing.appspot.com/s/phishing.html`) và
+  `/check-account` trả kết quả bình thường. Các dòng ghi "chưa xác nhận" / "không chạy" ở trên là tình trạng trước ngày này.
+- **Hỏi AI về trang này:** 24/24 câu đạt trên 6 trang tự dựng (`python -m eval.chat.page_eval`). Bộ nhỏ, trang ngắn; chưa đo trên trang thật,
+  chưa thử trường hợp máy quét bỏ sót trang lừa đảo.
 
 ## 6. Quyết định quan trọng (để trả lời khi bị hỏi "tại sao")
 

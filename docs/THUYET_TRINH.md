@@ -1,6 +1,6 @@
 # Bài thuyết trình PhishGuard
 
-> Kịch bản nói khoảng **12–14 phút**, kèm phần chuẩn bị câu hỏi.
+> Kịch bản nói khoảng **16–18 phút** (cần ngắn hơn thì bỏ 3.5, 3.7 và mục 7), kèm phần chuẩn bị câu hỏi.
 > Phần trong ngoặc vuông **[Màn hình: ...]** là chỗ cần mở hoặc bấm khi nói.
 > Trước giờ trình bày: mở `<URL Render>/health` cho máy chủ "thức dậy", chạy `scripts.smoke` để chắc mọi thứ xanh,
 > mở sẵn các tab: trang Giới thiệu, trang Kiểm tra, Dashboard (đã đăng nhập), trang `fake-login.html`,
@@ -34,12 +34,12 @@ Hệ thống có ba thành phần dùng chung một máy chủ:
 3. **Trang quản trị (dashboard)**: dành cho người vận hành, để theo dõi thống kê và xử lý báo cáo từ người dùng.
 
 Phía sau là máy chủ viết bằng **FastAPI**, cơ sở dữ liệu **MongoDB Atlas**, AI **Google Gemini**, dữ liệu mối đe dọa
-**Google Safe Browsing**, và **hai mô hình học máy do em tự huấn luyện**. Toàn bộ chạy trên Render và có thể truy cập
-qua Internet ngay lúc này.
+**Google Safe Browsing**, **hai mô hình học máy do em tự huấn luyện** và một **trợ lý AI tiếng Việt do em tinh chỉnh**.
+Máy chủ chạy trên Render, truy cập được qua Internet ngay lúc này; riêng trợ lý AI chạy trên máy cá nhân của em.
 
 ---
 
-## 3. Demo tiện ích Chrome (khoảng 3–4 phút)
+## 3. Demo tiện ích Chrome (khoảng 6–7 phút)
 
 ### 3.1. Cảnh báo trang giả mạo
 **[Màn hình: mở `fake-login.html` → banner đỏ hiện lên]**
@@ -53,18 +53,36 @@ Trong cửa sổ nhỏ (popup), người dùng thấy kết luận, điểm nguy
 cộng bao nhiêu điểm**: bộ luật cộng bao nhiêu, học máy bao nhiêu, AI bao nhiêu. Đây là phần **giải thích được** mà em
 sẽ nói kỹ hơn ở phần sau.
 
+**[Màn hình: bấm "Phân tích độ an toàn"]**
+
+Nút này giải thích vì sao trang có điểm như vậy, cho biết thông tin riêng của trang (có đúng tên miền chính thức không,
+đăng ký bao lâu, có ô mật khẩu không), rồi khuyên nên làm gì. Phần thông tin do hệ thống tra ra, không phải AI viết,
+nên AI không bịa được.
+
+**[Màn hình: khung "Hỏi AI về trang này" → bấm "Trang đòi nhập gì?"]**
+
+Người dùng còn có thể **hỏi AI về chính trang đang mở**. Tiện ích chỉ đọc trang khi người dùng gửi câu hỏi, không lấy
+những gì đã gõ trong ô nhập, và che số thẻ, số CCCD trước khi gửi.
+
 ### 3.2. Cảnh báo trước khi bấm link
 **[Màn hình: rê chuột lên một link giả]**
 
 Người dùng chưa cần bấm. Chỉ cần **rê chuột lên một đường link**, nếu link đáng ngờ thì một khung cảnh báo hiện ngay
 bên cạnh. Phần này chấm hoàn toàn trên máy người dùng, không gửi gì lên máy chủ, nên vừa nhanh vừa riêng tư.
 
-### 3.3. Quét mã QR trên màn hình (quishing)
-**[Màn hình: mở một ảnh có mã QR → popup → "Quét mã QR trên màn hình"]**
+### 3.3. Quét mã QR trên trang (quishing)
+**[Màn hình: bấm đúp `mo_trang_demo.bat` → popup → "Quét mã QR trên trang"]**
 
 Lừa đảo bằng mã QR đang tăng mạnh, vì con người không đọc được mã QR bằng mắt. Khi màn hình có mã QR, ví dụ trong
-một email hay một bài đăng, người dùng bấm nút này. Extension chụp màn hình, đọc mã QR, rồi kiểm tra đường link
-bên trong trước khi người dùng mở nó bằng điện thoại.
+một email hay một bài đăng, người dùng bấm nút này. Extension đọc **mọi mã QR trên trang**, kể cả phần chưa cuộn tới,
+kiểm tra đường link bên trong và đưa mã nguy hiểm lên đầu. Việc đọc mã dùng thư viện jsQR ngay trên trình duyệt, không
+gửi ảnh đi đâu.
+
+**[Màn hình: mã VietQR trong danh sách]**
+
+Với **mã chuyển khoản VietQR**, hệ thống đọc số tài khoản và tra xem có bị tố cáo không. Từ ba người khác nhau báo thì
+hiện "đáng ngờ", quản trị viên xác nhận thì hiện "lừa đảo". Tài khoản chưa ai báo thì ghi đúng là "chưa bị báo",
+không gọi là an toàn.
 
 ### 3.4. Phân tích email trong Gmail
 **[Màn hình: mở một email trong Gmail]**
@@ -93,7 +111,12 @@ Em còn phát hiện một kiểu rất phổ biến ở Việt Nam: trang lậu
 Shopee, Lazada** để ăn hoa hồng. PhishGuard nhận ra và cảnh báo riêng trường hợp này, nhưng không chặn khi người dùng
 đang ở chính Shopee hay Lazada. Người dùng có thể chọn "Mở lần này" hoặc "Luôn cho phép tên miền này".
 
-Ngoài ra, popup có **lịch sử cảnh báo** (chỉ lưu trên máy người dùng) và nút **báo kết quả sai** để người dùng góp ý.
+### 3.6. Cảnh báo gõ mật khẩu vào trang lạ
+Sau khi người dùng đăng nhập một lần ở trang thật, nếu gõ lại đúng mật khẩu đó ở một trang lạ, PhishGuard xóa ô nhập,
+chặn gửi và cảnh báo. Tiện ích chỉ lưu **mã băm** trên máy, không lưu và không gửi mật khẩu.
+
+### 3.7. Các phần khác
+Popup có **lịch sử cảnh báo** (chỉ lưu trên máy người dùng) và nút **báo kết quả sai** để người dùng góp ý.
 
 ---
 
@@ -119,6 +142,16 @@ Nếu link là **link rút gọn** như bit.ly, hệ thống tự mở ra để 
 
 ---
 
+### Trợ lý AI tiếng Việt
+**[Màn hình: mở khung chat → hỏi "Ngân hàng gọi xin mã OTP có thật không?"]**
+
+Trang web có trợ lý trả lời về an toàn thông tin. Đây là mô hình mã nguồn mở **Qwen3-4B** được em **tinh chỉnh bằng
+QLoRA** trên 1.812 mẫu tiếng Việt. Mô hình chạy trên máy cá nhân; máy tắt thì Gemini trả lời thay và giao diện ghi rõ.
+Mô hình ngôn ngữ có thể bịa, nên em thêm bộ lọc bằng code để bỏ số điện thoại, tên miền, điều luật không có căn cứ.
+Bộ lọc này giảm được một phần chứ chưa hết, nên giao diện luôn nhắc rằng AI có thể sai.
+
+---
+
 ## 5. Hệ thống quyết định như thế nào (khoảng 2 phút)
 
 **[Màn hình: trang Giới thiệu, phần "Luồng phát hiện"]**
@@ -129,7 +162,7 @@ Nếu link là **link rút gọn** như bit.ly, hệ thống tự mở ra để 
    nguồn dữ liệu về hàng trăm trang lừa đảo đang hoạt động trên thế giới.
 2. **Bộ nhớ đệm và Google Safe Browsing**: trang vừa kiểm tra trong 24 giờ thì dùng lại kết quả. Chưa có thì hỏi
    danh sách trang độc hại của Google.
-3. **Bộ luật**: em xây dựng các luật nhận diện **giả mạo 26 thương hiệu** phổ biến ở Việt Nam, kể cả kiểu viết lách như
+3. **Bộ luật**: em xây dựng các luật nhận diện **giả mạo 38 thương hiệu** phổ biến ở Việt Nam, kể cả kiểu viết lách như
    `faceb00k` (số 0 thay chữ o), `vietcornbank` (chữ r-n thay cho chữ m), hay sai một hai ký tự như `netfllx`; nhận diện
    đuôi tên miền rẻ tiền, từ khóa dụ dỗ, địa chỉ IP, ô mật khẩu trên kết nối không mã hóa.
 4. **Học máy và các tín hiệu bổ sung**: mô hình em tự huấn luyện đánh giá tên miền "trông có giống" trang lừa đảo
@@ -165,12 +198,13 @@ mẹo "có www là an toàn" là đạt gần 100%, nhưng con số đó vô ngh
 
 Kết quả trên tập kiểm tra:
 - **Chỉ dùng luật**: rất ít chặn nhầm, nhưng chỉ bắt được **2,8%** trang lừa đảo, vì luật chỉ nhận ra các mẫu rõ ràng.
-- **Chỉ dùng học máy**: bắt được **76%**, nhưng chặn nhầm **6,3%** trang thật, quá nhiều để dùng một mình.
-- **Kết hợp luật và học máy** như hệ thống đang chạy: độ chính xác **98,6%**, bắt được **64%** trang lừa đảo, và chỉ
-  chặn nhầm **0,6%**. Tức là bắt được gấp khoảng 23 lần so với chỉ dùng luật, mà vẫn giữ tỉ lệ chặn nhầm rất thấp.
+- **Chỉ dùng học máy** (XGBoost): bắt được **72%**, nhưng chặn nhầm **2,2%** trang thật, vẫn nhiều để dùng một mình.
+- **Kết hợp luật và học máy** như hệ thống đang chạy: trong các trang bị cảnh báo có **99,1%** đúng là lừa đảo (Precision),
+  bắt được **65,6%** trang lừa đảo (Recall), và chỉ chặn nhầm **0,4%**. Tức là bắt được gấp khoảng 23 lần so với chỉ dùng luật, mà vẫn giữ tỉ lệ chặn nhầm rất thấp.
 
-Em cũng so sánh với Gemini trên cùng một mẫu: **mô hình học máy của em có độ chính xác ngang Gemini (79,7%), nhưng
-nhanh hơn khoảng 80 nghìn lần** (0,033 mili-giây so với 2,6 giây) và miễn phí. Đây là lý do hệ thống dùng học máy để
+Em cũng so sánh với Gemini trên một mẫu nhỏ 59 tên miền: **mô hình đời đầu của em (Logistic Regression) có độ chính xác
+ngang Gemini (79,7%), nhưng nhanh hơn khoảng 80 nghìn lần** (0,033 mili-giây so với 2,6 giây) và miễn phí. Mẫu nhỏ nên em
+chỉ coi là tham khảo. Đây là lý do hệ thống dùng học máy để
 lọc trước, chỉ hỏi AI ở những ca khó.
 
 **Mô hình thứ hai chấm email và tin nhắn**, huấn luyện trên 20 nghìn email và tin nhắn tiếng Anh. Trên tập kiểm tra
@@ -205,7 +239,7 @@ trang của các thương hiệu chính chủ hay trong danh sách tin cậy th�
 
 Vì là công cụ bảo mật, bản thân PhishGuard cũng phải an toàn:
 - **Không lộ khóa**: các khóa API nằm trong biến môi trường, không có trong mã nguồn.
-- **Tối thiểu dữ liệu**: chỉ gửi chữ trên trang khi trang có form đăng nhập; không bao giờ gửi nội dung hộp thư hay
+- **Tối thiểu dữ liệu**: chỉ gửi chữ trên trang khi trang có form hoặc khi người dùng tự hỏi AI về trang; không bao giờ gửi nội dung hộp thư hay
   ứng dụng nhắn tin; thống kê chỉ lưu tên miền của trang đáng ngờ, **không lưu lịch sử duyệt web** của người dùng;
   thiết bị trong mạng nhà (như modem) không bị gửi đi.
 - **Chống tấn công**: chống "dụ" AI, giới hạn 30 lượt mỗi phút cho mỗi địa chỉ IP, khi mở link rút gọn thì chặn truy
@@ -216,9 +250,9 @@ Vì là công cụ bảo mật, bản thân PhishGuard cũng phải an toàn:
 ## 9. Kiểm thử (khoảng 30 giây)
 
 Hệ thống được kiểm thử ở **bốn lớp**:
-- **139 bài test** cho máy chủ, trong đó **68 ca mẫu** email/trang hợp lệ và lừa đảo để đo báo nhầm.
-- **30 kịch bản** chạy extension trong Chrome thật một cách tự động.
-- **16 kịch bản** cho trang web và trang quản trị, gồm cả tải ảnh QR thật, **giả lập camera phát video có mã QR**,
+- **290 bài test** cho máy chủ, trong đó **87 ca mẫu** email/trang hợp lệ và lừa đảo để đo báo nhầm.
+- **51 kịch bản** chạy extension trong Chrome thật một cách tự động.
+- **19 kịch bản** cho trang web và trang quản trị, gồm cả tải ảnh QR thật, **giả lập camera phát video có mã QR**,
   và kiểm tra giao diện trên điện thoại.
 - Một script kiểm tra nhanh toàn bộ máy chủ thật.
 
@@ -231,11 +265,12 @@ trang quản trị modem `192.168.1.1` bị báo nhầm là lừa đảo.
 
 Hạn chế:
 - Mô hình học máy chủ yếu học từ dữ liệu quốc tế; dữ liệu tên miền và tin nhắn tiếng Việt còn ít.
+- Trợ lý AI vẫn có thể trả lời sai và phụ thuộc máy cá nhân đang bật.
 - Tính năng Gmail phụ thuộc vào giao diện Gmail, khi Gmail thay đổi giao diện thì cần cập nhật.
 
 Hướng phát triển:
 - Thu thập dữ liệu lừa đảo tiếng Việt để huấn luyện mô hình riêng.
-- Chạy mô hình AI ngay trên máy người dùng để email không phải gửi ra ngoài.
+- Cho trợ lý AI trả lời theo tài liệu đã kiểm chứng và dẫn nguồn (RAG).
 - Nhận diện mã QR độc trực tiếp từ hình ảnh, và mở rộng sang ứng dụng điện thoại.
 
 ---
@@ -255,9 +290,9 @@ Em xin cảm ơn thầy cô đã lắng nghe. Em xin sẵn sàng trả lời câ
 Đáp: Vì trong bộ PhiUSIIL, mọi link hợp lệ đều có dạng `https://www.tên-miền` không có đường dẫn. Huấn luyện trên link
 đầy đủ thì mô hình học mẹo này và đạt gần 100%, nhưng ra thực tế sẽ sai. Dùng tên miền cho kết quả thấp hơn nhưng trung thực.
 
-**Hỏi: Recall chỉ 64%, vậy 36% trang lừa đảo bị bỏ sót?**
-Đáp: 64% là khi **chỉ nhìn tên miền**. Thực tế còn có danh sách đen, Google Safe Browsing, và AI Gemini đọc nội dung các
-trang có form đăng nhập, nên tỉ lệ phát hiện khi chạy thật cao hơn. Em chọn ưu tiên **ít chặn nhầm** (0,6%), vì nếu chặn
+**Hỏi: Recall chỉ 65,6%, vậy khoảng 34% trang lừa đảo bị bỏ sót?**
+Đáp: 65,6% là khi **chỉ nhìn tên miền**. Thực tế còn có danh sách đen, Google Safe Browsing, và AI Gemini đọc nội dung các
+trang có form đăng nhập, nên em kỳ vọng tỉ lệ phát hiện khi chạy thật cao hơn, nhưng **em chưa đo** con số đó. Em chọn ưu tiên **ít chặn nhầm** (0,4%), vì nếu chặn
 nhầm nhiều thì người dùng sẽ tắt extension đi.
 
 **Hỏi: Nếu trang lừa đảo dụ được AI nói là an toàn thì sao?**
@@ -265,8 +300,8 @@ nhầm nhiều thì người dùng sẽ tắt extension đi.
 hơn, kết luận nghiêm trọng hơn luôn thắng: AI không hạ được mức cảnh báo của bộ luật. Phần này có bài test riêng.
 
 **Hỏi: Tại sao không dùng AI cho tất cả?**
-Đáp: AI mất khoảng 1–3 giây mỗi lần và có giới hạn lượt gọi. Mô hình học máy của em đạt độ chính xác ngang Gemini nhưng
-nhanh hơn khoảng 80 nghìn lần, nên dùng để lọc trước; AI chỉ dành cho ca khó.
+Đáp: AI mất khoảng 1–3 giây mỗi lần và có giới hạn lượt gọi. Mô hình học máy đời đầu của em đạt độ chính xác ngang Gemini trên mẫu 59 tên miền
+nhưng nhanh hơn khoảng 80 nghìn lần, nên dùng để lọc trước; AI chỉ dành cho ca khó.
 
 **Hỏi: Hệ thống có thu thập dữ liệu người dùng không?**
 Đáp: Chỉ lưu tên miền của trang **đáng ngờ** để thống kê, tự xóa sau 90 ngày. Trang an toàn chỉ được đếm, không lưu là
@@ -289,4 +324,19 @@ riêng cho Việt Nam như nhận diện ngân hàng Việt Nam và link tiếp 
 **Hỏi: Công nghệ sử dụng?**
 Đáp: Extension viết bằng TypeScript theo chuẩn Manifest V3. Máy chủ dùng Python FastAPI, cơ sở dữ liệu MongoDB Atlas,
 triển khai trên Render. AI là Google Gemini, dữ liệu mối đe dọa là Google Safe Browsing. Học máy dùng scikit-learn để
-huấn luyện, Logistic Regression trên n-gram ký tự và n-gram từ. Kiểm thử bằng pytest, Puppeteer và GitHub Actions.
+huấn luyện: XGBoost cho tên miền, Logistic Regression cho email và tin nhắn. Trợ lý AI là Qwen3-4B tinh chỉnh bằng QLoRA,
+chạy bằng LM Studio. Đọc mã QR dùng jsQR. Kiểm thử bằng pytest, Puppeteer và GitHub Actions.
+
+
+**Hỏi: "Hỏi AI về trang này" có chính xác không?**
+Đáp: Em thử 24 câu trên 6 trang tự dựng, chấm tự động theo đáp án định trước, đạt 24/24, gồm cả câu mà trang không có
+thông tin và trang lừa đảo có cài lệnh dụ AI. Nhưng đây là bộ nhỏ, trang ngắn, do em tự soạn, nên chưa nói lên tỉ lệ đúng
+trên trang thật. Trang dài thì AI chỉ đọc được một phần, và không đọc được chữ trong ảnh.
+
+**Hỏi: Sao đã có Gemini mà còn tinh chỉnh mô hình riêng?**
+Đáp: Để câu trả lời ngắn gọn, đúng phạm vi an toàn thông tin, và không phụ thuộc hạn mức của dịch vụ ngoài. Trên 85 câu thử,
+độ dài trung bình giảm từ 159 xuống 64 từ, và bản tinh chỉnh từ chối đúng 20/20 câu ngoài phạm vi. Gemini giữ vai trò dự phòng.
+
+**Hỏi: Đọc mã QR có phải do em tự viết không?**
+Đáp: Em dùng thư viện mã nguồn mở jsQR để giải mã. Phần em tự làm là tìm nhiều mã cùng lúc trên trang (thư viện mỗi lần chỉ
+trả một mã), rồi kiểm tra link và số tài khoản bên trong mã.
