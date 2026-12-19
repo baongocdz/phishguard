@@ -2,55 +2,97 @@
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
+    <title>PhishGuard</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <h1>🛡️ PhishGuard</h1>
-    <p id="url" class="url"></p>
-    <p id="verdict" class="chip"></p>
-    <ul id="reasons"></ul>
-    <div id="breakdown" class="bd hidden" title="Điểm đến từ đâu"></div>
-    <p id="source" class="url"></p>
-    <p id="ad-info" class="ad-info hidden"></p>
-    <div id="explain-box" class="hidden">
-      <button id="explain" class="btn">💬 Giải thích trang này</button>
-      <div id="explain-answer" class="explain hidden" aria-live="polite"></div>
-      <p class="url">Khi bấm, địa chỉ trang được gửi tới máy chủ PhishGuard để trợ lý AI trả lời (có lúc là Gemini của Google).</p>
-    </div>
-    <button id="report" class="btn hidden"></button>
-    <p id="report-msg" class="url"></p>
+    <svg hidden>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/><path d="M9 12h.01M13 12h.01M17 12h.01"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    </svg>
 
-    <hr />
-    <button id="scan-qr" class="btn primary">▦ Quét mã QR trên trang</button>
-    <div id="qr-result"></div>
-    <label class="toggle"><input type="checkbox" id="qr-hover" /> Rê chuột lên mã QR để xem nó dẫn tới đâu</label>
-    <p class="url">Khi bật, link trong mã QR bạn rê chuột lên được gửi tới máy chủ PhishGuard để kiểm tra.</p>
+    <header>
+      <span class="logo"><svg class="icon"><use href="#i-shield"/></svg></span>
+      <h1>PhishGuard</h1>
+      <nav role="tablist">
+        <button role="tab" id="tab-page" aria-controls="view-page" aria-selected="true">Trang này</button>
+        <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false">Cài đặt</button>
+      </nav>
+    </header>
 
-    <hr />
-    <label class="toggle"><input type="checkbox" id="pw-guard" /> 🔑 Cảnh báo khi gõ mật khẩu vào trang lạ</label>
-    <p class="pw-state" id="pw-hint"></p>
-    <button id="pw-add" class="btn hidden"></button>
-    <details id="pw-more">
-      <summary id="pw-count"></summary>
-      <ul class="pw-list" id="pw-list"></ul>
-      <p class="url">Chỉ lưu <b>mã băm</b> trên máy này, không lưu và không gửi mật khẩu đi đâu.</p>
-    </details>
+    <main id="view-page" role="tabpanel" aria-labelledby="tab-page">
+      <section class="card result">
+        <p id="url" class="host"></p>
+        <p id="verdict" class="chip"></p>
+        <div id="meter" class="meter hidden" role="img"><i></i></div>
+        <ul id="reasons"></ul>
+        <div id="breakdown" class="bd hidden" title="Điểm đến từ đâu"></div>
+        <p id="source" class="hint"></p>
+        <p id="ad-info" class="ad-info hidden"></p>
+      </section>
 
-    <hr />
-    <label class="toggle"><input type="checkbox" id="ad-block" /> Chặn chuyển hướng sang trang quảng cáo</label>
-    <p class="url" id="ad-count">Đã chặn 0 lần.</p>
-    <p class="url hidden" id="ad-allow"><span id="ad-allow-text"></span> <a href="#" id="ad-allow-clear">Xóa</a></p>
-    <label class="toggle"><input type="checkbox" id="gmail-scan" /> Phân tích email đang mở trong Gmail</label>
-    <p class="url">Khi bật, nội dung email đang mở được gửi tới máy chủ PhishGuard (và AI Gemini) để phân tích.</p>
+      <section id="explain-box" class="hidden">
+        <button id="explain" class="btn primary"><svg class="icon"><use href="#i-search"/></svg>Phân tích độ an toàn</button>
+        <div id="explain-answer" class="card explain hidden" aria-live="polite"></div>
+      </section>
 
-    <hr />
-    <details id="history-box">
-      <summary>🕘 Lịch sử cảnh báo (<span id="history-count">0</span>)</summary>
-      <ul id="history" class="history"></ul>
-      <a href="#" id="history-clear" class="url">Xóa lịch sử</a>
-    </details>
+      <section id="ask-box" class="card hidden">
+        <h2><svg class="icon"><use href="#i-chat"/></svg>Hỏi AI về trang này</h2>
+        <div id="ask-log" class="log hidden" aria-live="polite"></div>
+        <div id="ask-chips" class="chips">
+          <button type="button">Tóm tắt trang</button>
+          <button type="button">Trang đòi nhập gì?</button>
+          <button type="button">Trang có đáng tin không?</button>
+        </div>
+        <form id="ask-form">
+          <input id="ask-input" maxlength="300" autocomplete="off" placeholder="Hỏi về nội dung trang…" aria-label="Câu hỏi về trang này" />
+          <button id="ask-send" aria-label="Gửi câu hỏi"><svg class="icon"><use href="#i-send"/></svg></button>
+        </form>
+        <p class="hint">Khi gửi, một phần chữ trên trang được chuyển tới máy chủ PhishGuard (có lúc tới Gemini của Google), PhishGuard không lưu lại. Đừng hỏi ở trang có thông tin riêng tư.</p>
+      </section>
 
-    <p class="links"><a id="open-web" href="#" target="_blank">Kiểm tra link / email / QR</a> · <a id="open-dash" href="#" target="_blank">Quản trị</a></p>
+      <button id="scan-qr" class="btn"><svg class="icon"><use href="#i-qr"/></svg>Quét mã QR trên trang</button>
+      <div id="qr-result"></div>
+      <button id="report" class="btn quiet hidden"></button>
+      <p id="report-msg" class="hint"></p>
+    </main>
+
+    <main id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section class="card">
+        <h2>Mật khẩu</h2>
+        <label class="toggle"><span>Cảnh báo khi gõ mật khẩu vào trang lạ</span><input type="checkbox" id="pw-guard" /></label>
+        <p class="pw-state" id="pw-hint"></p>
+        <button id="pw-add" class="btn hidden"></button>
+        <details id="pw-more">
+          <summary id="pw-count"></summary>
+          <ul class="pw-list" id="pw-list"></ul>
+          <p class="hint">Chỉ lưu <b>mã băm</b> trên máy này, không lưu và không gửi mật khẩu đi đâu.</p>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>Khi duyệt web</h2>
+        <label class="toggle"><span>Chặn chuyển hướng sang trang quảng cáo</span><input type="checkbox" id="ad-block" /></label>
+        <p class="hint" id="ad-count">Đã chặn 0 lần.</p>
+        <p class="hint hidden" id="ad-allow"><span id="ad-allow-text"></span> <a href="#" id="ad-allow-clear">Xóa</a></p>
+        <label class="toggle"><span>Rê chuột lên mã QR để xem nó dẫn tới đâu</span><input type="checkbox" id="qr-hover" /></label>
+        <p class="hint">Khi bật, link trong mã QR bạn rê chuột lên được gửi tới máy chủ PhishGuard để kiểm tra.</p>
+        <label class="toggle"><span>Phân tích email đang mở trong Gmail</span><input type="checkbox" id="gmail-scan" /></label>
+        <p class="hint">Khi bật, nội dung email đang mở được gửi tới máy chủ PhishGuard (và AI Gemini) để phân tích.</p>
+      </section>
+
+      <section class="card">
+        <details id="history-box">
+          <summary>Lịch sử cảnh báo (<span id="history-count">0</span>)</summary>
+          <ul id="history" class="history"></ul>
+          <a href="#" id="history-clear" class="hint">Xóa lịch sử</a>
+        </details>
+      </section>
+      <p class="links"><a id="open-web" href="#" target="_blank">Kiểm tra link / email / QR</a> · <a id="open-dash" href="#" target="_blank">Quản trị</a></p>
+    </main>
     <script src="popup.js"></script>
   </body>
 </html>

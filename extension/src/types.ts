@@ -35,9 +35,13 @@ export interface AnalysisResult {
 /** Câu trả lời của trợ lý AI (POST /chat). */
 export interface ChatAnswer {
   reply: string;
-  source: "phishguard" | "gemini";
+  source: "phishguard" | "gemini" | "none"; // none: AI không trả lời được, chỉ có facts
+  read_page?: boolean; // đã đọc nội dung trang để trả lời
+  facts?: string[]; // thông tin về trang do máy chủ tra ra, không phải AI viết
   verdict?: Verdict | null; // kết luận mà máy chủ dùng để giải thích
 }
+
+export interface ChatTurn { role: "user" | "assistant"; content: string }
 
 /** Một dòng trong lịch sử cảnh báo (lưu ở chrome.storage.local, không gửi đi). */
 export interface HistoryItem {

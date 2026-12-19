@@ -135,8 +135,8 @@ TOPICS: list[tuple[str, str]] = [
     (r"(ban|bot|phish ?guard|web nay|trang nay|cong cu nay).{0,15}(lam duoc|lam dc|giup duoc|giup dc|biet lam|co the|co chuc nang|dung de|co gi)"
      r"|chuc nang|huong dan (dung|su dung)|cach (dung|su dung) (phish|web|trang|ban)",
      "Trong khung chat: hỏi về lừa đảo, mật khẩu, tài khoản, hoặc dán link để kiểm tra. Trên trang web có các tab Link, Mã QR, Email, "
-     "Tin nhắn. Tiện ích Chrome tự kiểm tra trang đang mở và cảnh báo; bấm biểu tượng tiện ích rồi bấm \"Giải thích trang này\" để "
-     "trợ lý giải thích kết quả."),
+     "Tin nhắn. Tiện ích Chrome tự kiểm tra trang đang mở và cảnh báo; bấm biểu tượng tiện ích rồi bấm \"Phân tích độ an toàn\" để "
+     "xem vì sao trang có điểm đó và nên làm gì."),
 ]
 _COMPILED = [(re.compile(p), fact) for p, fact in TOPICS]
 

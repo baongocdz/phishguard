@@ -1,4 +1,5 @@
 import { analyzeLocal, gamblingWords } from "./analyzer";
+import { PRIVATE_APPS } from "./pagetext";
 import type { AnalysisResult, ExtMessage, PageInfo } from "./types";
 
 function collectPageInfo(): PageInfo {
@@ -34,12 +35,6 @@ function collectPageInfo(): PageInfo {
 }
 
 const TEXT_LIMIT = 2000;
-// Hộp thư / nhắn tin: chữ trên trang là thư và tin nhắn riêng tư, không gửi đi.
-// (Email đang mở trong Gmail được phân tích riêng bởi gmail.ts, có công tắc tắt.)
-const PRIVATE_APPS = new Set([
-  "mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
-  "mail.yahoo.com", "chat.zalo.me", "web.telegram.org", "www.messenger.com", "web.whatsapp.com",
-]);
 
 function visibleText(limit: number): string {
   return (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, limit);

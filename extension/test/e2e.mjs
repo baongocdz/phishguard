@@ -39,6 +39,10 @@ const PAGES = {
     setTimeout(() => { app.textContent = "Nhà cái uy tín: Nổ hũ, Bắn cá, Tài xỉu, Đá gà, Nạp rút 24/7"; }, 1500);</script></body>`,
   "/gambling-news.html": `<!doctype html><meta charset="utf-8"><meta property="og:type" content="article"><title>Tin pháp luật</title>
     <body><p>Công an triệt phá nhà cái tổ chức nổ hũ, bắn cá, tài xỉu, đá gà qua mạng.</p></body>`,
+  "/ask.html": `<!doctype html><meta charset="utf-8"><title>Trường thử</title><body><h1>Trường thử nghiệm</h1>
+    ${Array.from({ length: 300 }, (_, i) => `<p>Đoạn giới thiệu số ${i} về hoạt động phong trào của nhà trường trong năm.</p>`).join("")}
+    <h2>Học phí</h2><p>Mỗi kỳ 15 triệu đồng</p><p>Thẻ 9704 3612 3456 7890</p>
+    <form><label>Họ và tên <input name="n" value="NGUYEN BI MAT"></label><input type="password" value="matkhau-bi-mat"></form></body>`,
   "/clean.html": `<!doctype html><meta charset="utf-8"><title>Trang thường</title><body><p>Xin chào</p></body>`,
   // Kiểu web phim lậu, nhưng mạng quảng cáo KHÔNG có trong danh sách (trang mở ở localhost, trang đích ở "web" khác: 127.0.0.1;
   // không đặt trang nguồn ở 127.0.0.1 vì banner "đáng ngờ" (địa chỉ IP) sẽ che nút).
@@ -821,16 +825,18 @@ await test("Mật khẩu: 'trang của tôi' ở a.pages.dev không tắt cảnh
   if (again.alert || !b.alert) throw new Error(`a: ${!!again.alert}, b: ${!!b.alert}`);
 });
 
-// ---------- Nút "Giải thích trang này" ----------
+// ---------- Nút "Phân tích độ an toàn" ----------
 // Popup mở trong tab thường thì "tab hiện tại" là chính nó → giả lập tab đang xem + kết quả quét.
 // CHAT_LIVE=1: gọi /chat thật (cần E2E_API trỏ tới backend có /chat); không thì giả lập câu trả lời.
 async function explain({ url, verdict = "phishing", status = 200, answer }) {
   const p = await browser.newPage();
   await p.evaluateOnNewDocument((o) => {
-    chrome.tabs.query = async () => [{ id: 1, url: o.url }];
+    chrome.tabs.query = async () => [{ id: 1, url: o.url, title: "Đăng nhập <b>Ngân hàng</b>" }];
+    chrome.scripting.executeScript = async () => [{ result: { hasPasswordField: true, formCount: 1 } }];
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = async (m) => (m.type === "GET_RESULT"
-      ? { verdict: o.verdict, score: 0.9, reasons: ["Lý do thử"], source: "heuristic", url: o.url } : send(m));
+      ? { verdict: o.verdict, score: 0.9, reasons: ["Lý do thử"], source: "heuristic", url: o.url,
+        breakdown: [{ layer: "rule", label: "Lý do thử", points: 0.9 }] } : send(m));
     if (!o.answer && o.status === 200) return;
     const real = globalThis.fetch;
     globalThis.fetch = async (u, opts) => {
@@ -849,7 +855,7 @@ async function explain({ url, verdict = "phishing", status = 200, answer }) {
   await p.click("#explain");
   const r = await waitFor(() => p.evaluate(() => {
     const box = document.getElementById("explain-answer");
-    if (box.textContent.startsWith("Đang soạn")) return null;
+    if (!box.textContent || box.querySelector(".wait")) return null;
     return { shown: true, text: box.textContent, html: box.innerHTML, sent: globalThis.__sent, pwned: globalThis.__pwned,
       retry: !document.getElementById("explain").disabled };
   }), 75000);
@@ -859,34 +865,97 @@ async function explain({ url, verdict = "phishing", status = 200, answer }) {
 }
 const PHISH_URL = "https://secure-vietcombank-xacminh.top/login";
 
-await test("Giải thích trang: hiện câu trả lời dạng chữ, ghi nguồn Gemini", async () => {
+await test("Phân tích độ an toàn: hiện câu trả lời dạng chữ, ghi nguồn Gemini", async () => {
   const r = await explain({ url: PHISH_URL,
     answer: { reply: "Đừng nhập mật khẩu. <img src=x onerror='globalThis.__pwned=1'>", source: "gemini", verdict: "phishing" } });
   if (r.sent?.url !== PHISH_URL || r.sent.messages.length !== 1) throw new Error(`gửi sai: ${JSON.stringify(r.sent)}`);
   if (r.html.includes("<img") || r.pwned) throw new Error("câu trả lời bị chèn thành HTML");
-  if (!r.text.includes("Trả lời bởi Gemini") || r.text.includes("chấm lại")) throw new Error(r.text);
+  if (!r.text.includes("do Gemini viết") || r.text.includes("chấm lại")) throw new Error(r.text);
 });
 
-await test("Giải thích trang: máy chủ chấm khác popup → báo rõ", async () => {
+await test("Phân tích độ an toàn: giải thích điểm, thông tin riêng của trang, AI tắt vẫn hiện", async () => {
+  const facts = ["Tên miền chính: secure-vietcombank-xacminh.top"];
+  const r = await explain({ url: PHISH_URL, answer: { reply: "Đóng trang.", source: "phishguard", verdict: "phishing", facts } });
+  for (const x of ["0,9 trên 1", "+0,9 Luật: Lý do thử", facts[0], "Đăng nhập <b>Ngân hàng</b>", "Nên làm gì", "Đóng trang."]) {
+    if (!r.text.includes(x)) throw new Error(`thiếu "${x}": ${r.text}`);
+  }
+  if (r.sent.page?.hasPasswordField !== true || JSON.stringify(r.sent).includes("Ngân hàng")) throw new Error(JSON.stringify(r.sent));
+  const off = await explain({ url: PHISH_URL, answer: { reply: "", source: "none", verdict: "phishing", facts } });
+  if (!off.text.includes(facts[0]) || !off.text.includes("tạm nghỉ") || !off.retry) throw new Error(off.text);
+});
+
+await test("Phân tích độ an toàn: máy chủ chấm khác popup → báo rõ", async () => {
   const r = await explain({ url: PHISH_URL, answer: { reply: "Chưa thấy dấu hiệu.", source: "phishguard", verdict: "safe" } });
   if (!r.text.includes("chấm lại") || !r.text.includes("nguy hiểm hơn")) throw new Error(r.text);
 });
 
-await test("Giải thích trang: AI tắt / hỏi nhanh → báo và cho bấm lại", async () => {
+await test("Phân tích độ an toàn: AI tắt / hỏi nhanh → báo và cho bấm lại", async () => {
   const off = await explain({ url: PHISH_URL, status: 503 });
   const fast = await explain({ url: PHISH_URL, status: 429 });
   if (!off.text.includes("tạm nghỉ") || !off.retry) throw new Error(off.text);
   if (!fast.text.includes("hơi nhanh") || !fast.retry) throw new Error(fast.text);
 });
 
-await test("Giải thích trang: không có ở mạng nội bộ, chrome://", async () => {
+await test("Phân tích độ an toàn: không có ở mạng nội bộ, chrome://", async () => {
   for (const url of ["http://192.168.1.1/", "chrome://extensions/"]) {
     if ((await explain({ url })).shown) throw new Error(`hiện nút ở ${url}`);
   }
 });
 
+// ---------- Hỏi AI về nội dung trang ----------
+await test("Hỏi AI về trang: gửi đúng phần liên quan, không gửi giá trị đã gõ, mở lại vẫn còn đoạn chat", async () => {
+  const t = await browser.newPage();
+  await t.goto(`${SAFE}/ask.html`);
+  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({})).find((x) => x.url?.endsWith("/ask.html")).id);
+  const openPopup = async (verdict, answer) => {
+    const p = await browser.newPage();
+    await p.evaluateOnNewDocument((o) => {
+      chrome.tabs.query = async () => [{ id: o.tabId, url: o.url, title: "Trường thử" }];
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = async (m) => (m.type === "GET_RESULT"
+        ? { verdict: o.verdict, score: 0, reasons: [], source: "heuristic", url: o.url } : send(m));
+      const real = globalThis.fetch;
+      globalThis.fetch = async (u, opts) => {
+        if (!String(u).endsWith("/chat")) return real(u, opts);
+        globalThis.__sent = JSON.parse(opts.body);
+        return new Response(JSON.stringify(o.answer), { status: 200 });
+      };
+    }, { tabId, url: `${SAFE}/ask.html`, verdict, answer });
+    await p.goto(`chrome-extension://${extId}/popup.html`);
+    await p.waitForSelector("#ask-box:not(.hidden)", { timeout: 5000 });
+    return p;
+  };
+  const answered = (p, n) => waitFor(() => p.evaluate((k) => document.querySelectorAll(".msg.assistant:not(.wait)").length >= k
+    && { text: document.getElementById("ask-log").textContent, sent: globalThis.__sent, img: !!document.querySelector("#ask-log img") }, n), 10000);
+
+  let p = await openPopup("safe", { reply: "15 triệu <img src=x>", source: "phishguard", verdict: "safe", read_page: true });
+  await p.type("#ask-input", "Học phí bao nhiêu?");
+  await p.keyboard.press("Enter");
+  let r = await answered(p, 1);
+  const text = r.sent.page.text;
+  if (!text.includes("Mỗi kỳ 15 triệu") || text.length > 5000) throw new Error(`thiếu học phí, dài ${text.length}`);
+  if (/BI MAT|bi-mat|3612/.test(JSON.stringify(r.sent))) throw new Error("gửi cả dữ liệu riêng tư");
+  if (!text.includes("Ô nhập trên trang: Họ và tên, mật khẩu")) throw new Error(text.slice(0, 200));
+  if (r.img || r.text.includes("⚠")) throw new Error(r.text);
+  await p.close();
+
+  p = await openPopup("phishing", { reply: "Trang nói về học phí.", source: "gemini", verdict: "phishing", read_page: true });
+  await p.click("#ask-chips button");
+  r = await answered(p, 2); // câu cũ + câu mới
+  if (!r.text.includes("15 triệu") || !r.text.includes("đừng tin theo") || !r.text.includes("Gemini")) throw new Error(r.text);
+  if (r.sent.messages.length !== 3) throw new Error(JSON.stringify(r.sent.messages));
+  await p.close();
+
+  p = await openPopup("safe", { reply: "Câu chung chung", source: "phishguard" }); // máy chủ bản cũ
+  await p.click("#ask-chips button");
+  r = await answered(p, 3);
+  await p.close();
+  await t.close();
+  if (!r.text.includes("chưa cập nhật")) throw new Error(r.text);
+});
+
 if (process.env.CHAT_LIVE) {
-  await test("Giải thích trang: hỏi AI thật", async () => {
+  await test("Phân tích độ an toàn: hỏi AI thật", async () => {
     const r = await explain({ url: PHISH_URL });
     if (r.text.includes("tạm nghỉ")) throw new Error(r.text);
     return `\n${r.text}`;

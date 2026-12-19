@@ -1,9 +1,10 @@
-import { explainPage, isLanHost } from "./analyzer";
+import { askAboutPage, explainPage, isLanHost } from "./analyzer";
 import { API_BASE } from "./config";
 import { baseDomain, protectedGroup, type PwEntry } from "./pwguard-bg";
+import { pickText, PRIVATE_APPS, readPage, type PageRead } from "./pagetext";
 import { loadImage, scanImage } from "./qr";
 import { describeQrText, parseVietQr, qrUrl, type VietQr } from "./qrtext";
-import type { AccountCheck, AnalysisResult, EmailResult, ExtMessage, HistoryItem } from "./types";
+import type { AccountCheck, AnalysisResult, ChatTurn, EmailResult, ExtMessage, HistoryItem } from "./types";
 
 const LABEL = { safe: "An toàn", suspicious: "Đáng ngờ", phishing: "Lừa đảo" } as const;
 const SOURCE: Record<string, string> = {
@@ -52,7 +53,11 @@ function renderBreakdown(result: AnalysisResult): void {
 
 function showVerdict(result: AnalysisResult): void {
   $("verdict").className = `chip ${result.verdict}`;
-  $("verdict").textContent = `${LABEL[result.verdict]} · điểm ${result.score}`;
+  $("verdict").textContent = `${LABEL[result.verdict]} · điểm ${vnNum(result.score)}`;
+  const meter = $("meter");
+  meter.classList.remove("hidden");
+  meter.setAttribute("aria-label", `Mức nguy hiểm ${vnNum(result.score)} trên 1`);
+  (meter.firstElementChild as HTMLElement).style.left = `${Math.min(98, Math.max(2, result.score * 100))}%`;
   renderReasons($("reasons"), result.reasons);
   renderBreakdown(result);
   $("source").textContent = `Nguồn kết quả: ${SOURCE[result.source] ?? result.source}`;
@@ -99,46 +104,201 @@ async function showEmailResult(tab: chrome.tabs.Tab): Promise<void> {
   showVerdict(stored.result);
 }
 
-// ---------- Trợ lý AI giải thích kết quả ----------
-function setupExplain(url: URL, shown: AnalysisResult): void {
+// ---------- Phân tích độ an toàn: điểm, thông tin về trang, lời khuyên của AI ----------
+const vnNum = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+
+/** Giải thích điểm từ chính kết quả đang hiện trên popup, không hỏi AI. */
+export function scoreLines(r: AnalysisResult): string[] {
+  const head = `${vnNum(r.score)} trên 1 (càng cao càng nguy hiểm) → ${LABEL[r.verdict]}.`;
+  const scale = "Thang điểm: dưới 0,3 là an toàn, từ 0,3 là đáng ngờ, từ 0,6 là lừa đảo.";
+  if (r.source === "whitelist") return [head, "Tên miền có trong danh sách tin cậy nên kết luận ngay, không cần cộng điểm."];
+  if (r.source === "blacklist") return [head, "Tên miền có trong danh sách đen nên kết luận ngay, không cần cộng điểm."];
+  const parts = (r.breakdown ?? []).filter((s) => s.points > 0)
+    .map((s) => `+${vnNum(s.points)} ${LAYER[s.layer] ?? s.layer}: ${s.label}`);
+  if (parts.length) return [head, ...parts, scale];
+  return [head, r.score > 0 ? "Xem các lý do ở trên." : "Không lớp kiểm tra nào thấy dấu hiệu lừa đảo nên không bị cộng điểm.", scale];
+}
+
+/** Đếm ngay lúc bấm, vì nhiều trang chỉ hiện ô mật khẩu sau khi tải xong. */
+async function readPageSignals(tabId: number): Promise<{ hasPasswordField: boolean | null; formCount: number }> {
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => ({
+        hasPasswordField: document.querySelector("input[type='password']") !== null, formCount: document.forms.length,
+      }),
+    });
+    if (frame?.result) return frame.result;
+  } catch { /* trang không cho đọc: bỏ qua thông tin này */ }
+  return { hasPasswordField: null, formCount: 0 };
+}
+
+function setupExplain(tab: chrome.tabs.Tab, url: URL, shown: AnalysisResult): void {
   if (isLanHost(url.hostname)) return; // địa chỉ mạng nội bộ không gửi lên máy chủ
   const btn = $("explain") as HTMLButtonElement;
   const box = $("explain-answer");
-  const note = (text: string, cls = "") => {
-    const small = document.createElement("small");
-    small.textContent = text;
-    small.className = cls;
-    box.append(small);
+  // Chỉ dùng textContent, không bao giờ chèn HTML: tiêu đề do trang đặt, câu trả lời do AI viết.
+  const add = (tag: "b" | "p" | "small", text: string, cls = "") => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    el.className = cls;
+    box.append(el);
+    return el;
+  };
+  const addList = (items: string[]) => {
+    const ul = document.createElement("ul");
+    renderReasons(ul, items);
+    box.append(ul);
   };
   $("explain-box").classList.remove("hidden");
   btn.addEventListener("click", async () => {
     btn.disabled = true;
-    box.className = "explain wait";
-    box.textContent = "Đang soạn câu trả lời… (thường 10–20 giây)";
-    const answer = await explainPage(url.href);
+    box.className = "card explain";
+    box.replaceChildren();
+    add("b", "Vì sao có điểm này");
+    addList(scoreLines(shown));
+    const wait = add("p", "Đang tra thông tin trang và soạn lời khuyên… (thường 10–20 giây)", "wait");
+    const answer = await explainPage(url.href, await readPageSignals(tab.id!));
+    wait.remove();
     if (answer === null || answer === "busy") {
-      box.textContent = answer === "busy"
+      add("p", answer === "busy"
         ? "Bạn hỏi hơi nhanh, đợi một phút rồi bấm lại nhé."
-        : "Trợ lý AI đang tạm nghỉ, thử lại sau nhé. Kết quả quét và các lý do ở trên vẫn dùng được.";
+        : "Trợ lý AI đang tạm nghỉ, thử lại sau nhé. Kết quả quét và các lý do ở trên vẫn dùng được.");
       btn.disabled = false;
       return;
     }
-    box.className = "explain";
-    box.textContent = "";
     if (answer.verdict && answer.verdict !== shown.verdict) {
-      note(`⚠ Máy chủ vừa chấm lại trang này là "${LABEL[answer.verdict]}", khác kết quả ở trên. Hãy theo kết quả nguy hiểm hơn.`, "differs");
+      add("small", `⚠ Máy chủ vừa chấm lại trang này là "${LABEL[answer.verdict]}", khác kết quả ở trên. Hãy theo kết quả nguy hiểm hơn.`, "differs");
     }
-    box.append(answer.reply); // chỉ chữ, không bao giờ chèn HTML
-    note(`${answer.source === "gemini" ? "Trả lời bởi Gemini (AI của PhishGuard đang bận hoặc tắt). " : ""}AI có thể trả lời sai.`);
+    if (answer.facts?.length) {
+      add("b", "Về trang này");
+      // Tiêu đề chỉ hiện tại chỗ, không gửi đi. Trang giả cũng tự đặt được tiêu đề nên ghi là "tự ghi".
+      const title = (tab.title ?? "").trim().slice(0, 120);
+      addList([...(title ? [`Trang tự ghi tiêu đề: "${title}" (trang giả cũng đặt được)`] : []), ...answer.facts]);
+    }
+    if (answer.source === "none") {
+      add("p", "Trợ lý AI đang tạm nghỉ nên chưa có lời khuyên, thử lại sau nhé.");
+      btn.disabled = false;
+      return;
+    }
+    add("b", "Nên làm gì");
+    add("p", answer.reply);
+    add("small", `${answer.source === "gemini" ? "Lời khuyên do Gemini viết (AI của PhishGuard đang bận hoặc tắt). " : "Lời khuyên do AI viết. "}AI có thể trả lời sai.`);
     btn.classList.add("hidden");
   });
+}
+
+// ---------- Hỏi AI về nội dung trang ----------
+async function setupAsk(tab: chrome.tabs.Tab, url: URL, shown: AnalysisResult): Promise<void> {
+  if (isLanHost(url.hostname) || PRIVATE_APPS.has(url.hostname)) return; // trang riêng tư: không gửi nội dung đi
+  const log = $("ask-log");
+  const input = $("ask-input") as HTMLInputElement;
+  const buttons = [$("ask-send"), ...Array.from($("ask-chips").children)] as HTMLButtonElement[];
+  // Bấm ra ngoài là popup đóng: giữ đoạn chat trong bộ nhớ của Chrome (storage.session, tắt trình duyệt là hết).
+  const key = `ask:${tab.id}`;
+  const page = url.href.split("#")[0];
+  const saved = (await chrome.storage.session.get(key))[key] as { page: string; turns: ChatTurn[] } | undefined;
+  let turns: ChatTurn[] = saved?.page === page ? saved.turns : [];
+
+  const bubble = (role: ChatTurn["role"], text: string, note = "") => {
+    const el = document.createElement("div");
+    el.className = `msg ${role}`;
+    el.textContent = text; // chỉ chữ, không bao giờ chèn HTML
+    if (note) {
+      const small = document.createElement("small");
+      small.textContent = note;
+      el.append(small);
+    }
+    log.classList.remove("hidden");
+    log.append(el);
+    // Câu trả lời dài thì hiện từ đầu câu, không nhảy xuống cuối.
+    log.scrollTop = role === "user" ? log.scrollHeight : el.offsetTop - log.offsetTop;
+    return el;
+  };
+  // Cảnh báo do code ghi, không trông vào AI nhớ nhắc.
+  const warnIfRisky = () => {
+    if (shown.verdict === "safe") return;
+    const warn = document.createElement("small");
+    warn.className = "differs";
+    warn.textContent = `⚠ Trang này bị đánh giá là "${LABEL[shown.verdict]}". Nội dung trên trang do họ tự viết, đừng tin theo.`;
+    log.append(warn);
+  };
+  $("ask-box").classList.remove("hidden");
+  if (turns.length) warnIfRisky();
+  turns.forEach((t) => bubble(t.role, t.content));
+
+  const ask = async (question: string) => {
+    buttons.forEach((b) => { b.disabled = true; });
+    const mine = bubble("user", question);
+    const wait = bubble("assistant", "Đang đọc trang và soạn câu trả lời…");
+    wait.classList.add("wait");
+    const fail = (text: string) => {
+      wait.remove();
+      mine.remove();
+      bubble("assistant", text);
+      input.value = question; // khỏi phải gõ lại
+    };
+    try {
+      const read = await chrome.scripting.executeScript({ target: { tabId: tab.id! }, func: readPage })
+        .then(([f]) => f?.result as PageRead | undefined)
+        .catch(() => undefined);
+      if (!read) return fail("Mình không đọc được nội dung trang này. Thử tải lại trang rồi hỏi lại nhé.");
+      const history: ChatTurn[] = [...turns, { role: "user", content: question }];
+      const answer = await askAboutPage(url.href, history.slice(-5), {
+        hasPasswordField: read.hasPasswordField, formCount: read.formCount, text: pickText(read, question),
+      });
+      if (answer === "busy") return fail("Bạn hỏi hơi nhanh, đợi một phút rồi gửi lại nhé.");
+      if (!answer) return fail("Trợ lý AI đang tạm nghỉ, thử lại sau nhé.");
+      if (!answer.read_page) return fail("Máy chủ PhishGuard chưa cập nhật tính năng này nên chưa đọc được trang.");
+      wait.remove();
+      warnIfRisky();
+      bubble("assistant", answer.reply, answer.source === "gemini" ? "Gemini trả lời thay. AI có thể sai." : "AI có thể sai.");
+      turns = [...history, { role: "assistant" as const, content: answer.reply }].slice(-10);
+      await chrome.storage.session.set({ [key]: { page, turns } }).catch(() => {});
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  };
+  $("ask-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q || buttons[0].disabled) return;
+    input.value = "";
+    void ask(q);
+  });
+  buttons.slice(1).forEach((b) => b.addEventListener("click", () => void ask(b.textContent!.trim())));
+}
+
+// ---------- Hai tab của popup (nhớ bằng #, vì bỏ một trang khỏi danh sách mật khẩu thì popup tải lại) ----------
+function setupTabs(): void {
+  const names = ["page", "settings"];
+  const open = (name: string) => names.forEach((n) => {
+    $(`view-${n}`).hidden = n !== name;
+    $(`tab-${n}`).setAttribute("aria-selected", String(n === name));
+  });
+  names.forEach((n) => $(`tab-${n}`).addEventListener("click", () => {
+    window.history.replaceState(null, "", `#${n}`);
+    open(n);
+  }));
+  open(location.hash === "#settings" ? "settings" : "page");
+}
+
+/** Đường dẫn tiếng Việt cho dễ đọc (T%E1%BA%A5n → Tấn). Tên miền giữ nguyên để không che tên miền giả. */
+function readableUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    return /^https?:$/.test(u.protocol) ? u.origin + decodeURI(u.pathname) + u.search : raw;
+  } catch {
+    return raw;
+  }
 }
 
 // ---------- Kết quả của tab hiện tại + nút báo sai ----------
 async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
   const verdictEl = $("verdict");
   if (tab?.url?.startsWith("https://mail.google.com/")) return showEmailResult(tab);
-  $("url").textContent = tab?.url ?? "";
+  $("url").textContent = readableUrl(tab?.url ?? "");
+  $("url").title = tab?.url ?? "";
   const ad = adLandingInfo(tab?.url ?? "");
   if (ad) {
     $("ad-info").textContent = ad;
@@ -166,10 +326,11 @@ async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
     return;
   }
   if (!/^https?:$/.test(url.protocol)) return;
-  setupExplain(url, result);
+  setupExplain(tab!, url, result);
+  await setupAsk(tab!, url, result);
   const kind = result.verdict === "safe" ? "phishing" : "false_positive";
   const btn = $("report") as HTMLButtonElement;
-  btn.textContent = kind === "phishing" ? "🚩 Báo trang này là lừa đảo" : "✅ Báo chặn nhầm (trang an toàn)";
+  btn.textContent = kind === "phishing" ? "Báo trang này là lừa đảo" : "Báo chặn nhầm (trang an toàn)";
   btn.classList.remove("hidden");
   btn.addEventListener("click", async () => {
     btn.disabled = true;
@@ -643,6 +804,7 @@ async function setupHistory(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  setupTabs();
   ($("open-web") as HTMLAnchorElement).href = `${API_BASE}/`;
   ($("open-dash") as HTMLAnchorElement).href = `${API_BASE}/dashboard`;
   $("scan-qr").addEventListener("click", () => void scanQr());

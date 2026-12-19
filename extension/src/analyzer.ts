@@ -1,6 +1,6 @@
 import brandData from "./brands.json";
 import { API_BASE, API_TIMEOUT_MS, CHAT_TIMEOUT_MS, EMAIL_TIMEOUT_MS } from "./config";
-import type { AccountCheck, AnalysisResult, ChatAnswer, EmailInfo, PageInfo, ReportInfo } from "./types";
+import type { AccountCheck, AnalysisResult, ChatAnswer, ChatTurn, EmailInfo, PageInfo, ReportInfo } from "./types";
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
@@ -248,14 +248,27 @@ export async function analyzeUrl(raw: string, kind: "qr" | "manual"): Promise<An
   });
 }
 
-/** Nhờ trợ lý AI giải thích kết quả quét. Chỉ gửi địa chỉ trang: máy chủ tự lấy kết quả của nó, không nhận kết quả
+/** Phân tích độ an toàn của trang. Chỉ gửi địa chỉ trang, số biểu mẫu và có ô mật khẩu hay không: máy chủ tự lấy kết quả của nó, không nhận kết quả
  *  do máy khách khai. Popup gọi thẳng hàm này, KHÔNG qua background: Chrome tắt service worker khi một fetch chờ quá 30 s. */
-export async function explainPage(url: string): Promise<ChatAnswer | "busy" | null> {
+export async function explainPage(
+  url: string, page: { hasPasswordField: boolean | null; formCount: number },
+): Promise<ChatAnswer | "busy" | null> {
   try {
     return await postJson<ChatAnswer>("/chat", {
-      messages: [{ role: "user", content: "Giải thích kết quả quét trang này giúp mình. Mình nên làm gì?" }],
-      url,
+      messages: [{ role: "user", content: "Mình nên làm gì với trang này?" }],
+      url, page,
     }, CHAT_TIMEOUT_MS);
+  } catch (err) {
+    return err instanceof Error && err.message === "429" ? "busy" : null;
+  }
+}
+
+/** Hỏi AI về nội dung trang đang mở. `page.text` do pagetext.ts chọn sẵn phần liên quan tới câu hỏi. */
+export async function askAboutPage(
+  url: string, messages: ChatTurn[], page: { hasPasswordField: boolean; formCount: number; text: string },
+): Promise<ChatAnswer | "busy" | null> {
+  try {
+    return await postJson<ChatAnswer>("/chat", { messages, url, page }, CHAT_TIMEOUT_MS);
   } catch (err) {
     return err instanceof Error && err.message === "429" ? "busy" : null;
   }

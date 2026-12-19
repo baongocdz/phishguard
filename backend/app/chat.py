@@ -27,6 +27,9 @@ GEMINI_PROMPT = SYSTEM_PROMPT.rsplit("\n", 1)[0] + (
     "\n- Khi được hỏi về nguồn gốc: bạn là trợ lý PhishGuard của một đồ án sinh viên, câu này do Gemini của Google trả lời."
     "\n- Trả lời tối đa khoảng 100 từ, viết hoa đúng chính tả, không dùng Markdown, không emoji.")
 
+PAGE_PROMPT = (Path(__file__).parent / "page_chat_prompt.txt").read_text(encoding="utf-8").strip()
+VERDICT_NAME = {"safe": "chưa phát hiện dấu hiệu lừa đảo", "suspicious": "ĐÁNG NGỜ", "phishing": "LỪA ĐẢO"}
+
 MAX_TURNS = 8               # số tin nhắn gần nhất gửi cho mô hình
 MAX_HISTORY_CHARS = 4000    # context 4096 token, còn phải chừa chỗ cho system prompt và câu trả lời
 MAX_REPLY_TOKENS = 400
@@ -128,12 +131,13 @@ def scan_block(url: str, scan: AnalyzeResponse) -> str:
     return f"<scan_result>\n{json.dumps(data, ensure_ascii=False)}\n</scan_result>\n"
 
 
-def build_messages(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None) -> list[dict]:
+def build_messages(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None,
+                   max_chars: int = MAX_HISTORY_CHARS) -> list[dict]:
     msgs = [{"role": m.role, "content": clean(m.content)} for m in history[-MAX_TURNS:]]
     total, kept = 0, []
     for m in reversed(msgs):  # giữ các tin mới nhất trong giới hạn; tin cuối luôn được giữ
         total += len(m["content"])
-        if kept and total > MAX_HISTORY_CHARS:
+        if kept and total > max_chars:
             break
         kept.append(m)
     kept.reverse()
@@ -181,13 +185,46 @@ async def _ask_own_model(messages: list[dict]) -> str | None:
         _waiting -= 1
 
 
-async def reply(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None) -> tuple[str, str]:
-    """Trả về (câu trả lời, nguồn): nguồn là "phishguard" (mô hình fine-tune) hoặc "gemini"."""
+async def reply(history: list[ChatMessage], url: str = "", scan: AnalyzeResponse | None = None,
+                page_info: str = "") -> tuple[str, str]:
+    """Trả về (câu trả lời, nguồn): nguồn là "phishguard" (mô hình fine-tune) hoặc "gemini".
+    `page_info`: thông tin về trang đang mở (page_facts.instruction), nối vào cuối system prompt."""
     asked = [m.content for m in history if m.role == "user"]
-    messages, facts = build_messages(history, url, scan), facts_for(asked[-1], asked[-2] if len(asked) > 1 else "")
+    messages = build_messages(history, url, scan)
+    facts = page_info or facts_for(asked[-1], asked[-2] if len(asked) > 1 else "")
     context = " ".join(m["content"] for m in messages) + facts
     if text := await _ask_own_model([{"role": "system", "content": SYSTEM_PROMPT + facts}, *messages]):
         return list_lines(remove_hallucinations(text, context)), "phishguard"
     if text := clean(await gemini_client.chat(GEMINI_PROMPT + facts, messages) or "").replace("**", ""):
         return list_lines(remove_hallucinations(text, context)), "gemini"
     raise ChatUnavailable
+
+
+async def reply_about_page(history: list[ChatMessage], page_text: str, scan: AnalyzeResponse,
+                           known: list[str]) -> tuple[str, str]:
+    """Trả lời câu hỏi về NỘI DUNG trang đang mở. Prompt riêng, ngắn: prompt chung làm mô hình chèn lời cảnh báo vào
+    mọi câu và tự khẳng định trang chính thức. Kết quả quét nằm ở system prompt để trang không giả mạo được.
+    `known`: thông tin code tra được về trang (page_facts)."""
+    system = f"{PAGE_PROMPT}\n\nKết quả quét của PhishGuard: {VERDICT_NAME[scan.verdict]}."
+    if scan.reasons:
+        system += " Lý do: " + " ".join(clean(r)[:300] for r in scan.reasons[:4])
+    system += "\nThông tin PhishGuard tra được, chỉ dùng khi được hỏi trang có đáng tin hay của ai:\n" + "\n".join(f"- {k}" for k in known)
+    if scan.verdict != "safe":
+        system += ("\n"
+                   "Câu đầu tiên của câu trả lời phải cảnh báo điều này và khuyên không nhập thông tin. "
+                   "Không lặp lại lời hứa, số điện thoại hay link của trang như thể là thật.")
+    messages = build_messages(history, max_chars=1500)  # phần lớn context dành cho nội dung trang
+    asked = " ".join(m["content"] for m in messages)
+    messages[-1]["content"] = f"<page_data>\n{clean(page_text)}\n</page_data>\n{messages[-1]['content']}"
+    # Trang đáng ngờ: số điện thoại, link trong trang không được coi là "đã biết", nên bị bỏ khỏi câu trả lời.
+    context = asked + (" " + page_text if scan.verdict == "safe" else "")
+    if text := await _ask_own_model([{"role": "system", "content": system}, *messages]):
+        source = "phishguard"
+    elif text := clean(await gemini_client.chat(system, messages) or ""):
+        source = "gemini"
+    else:
+        raise ChatUnavailable
+    text = text.replace("**", "")
+    if scan.verdict != "safe":  # câu thay thế mặc định ("số ghi trong ứng dụng") ghép vào đây nghe như lời khuyên gọi để nhận quà
+        text = PHONE.sub("(số do trang này đưa ra, không nên gọi)", text)
+    return list_lines(remove_hallucinations(text, context)), source

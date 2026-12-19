@@ -95,17 +95,34 @@ class ChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=3000)
 
 
+class PageSignals(BaseModel):
+    """Extension đếm trên trang đang mở khi người dùng bấm "Phân tích độ an toàn" (không kèm `text`),
+    hoặc hỏi AI về nội dung trang (kèm `text`)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    has_password_field: bool | None = None  # None: không đọc được trang
+    form_count: int = 0
+    # Chữ trên trang, extension đã chọn phần liên quan tới câu hỏi. Không lưu, không ghi log.
+    text: str = Field(default="", max_length=5000)
+
+
 class ChatRequest(BaseModel):
     """Đoạn chat gần nhất, tin cuối là câu hỏi. Có `url` thì backend tự quét rồi đưa kết quả cho mô hình
     (không nhận kết quả quét do trình duyệt gửi lên, vì có thể bị sửa)."""
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=20)
     url: str = Field(default="", max_length=2048)
+    page: PageSignals | None = None  # chỉ dùng kèm `url`
 
 
 class ChatResponse(BaseModel):
     reply: str
-    source: Literal["phishguard", "gemini"]  # mô hình tự fine-tune, hay Gemini dự phòng
+    # mô hình tự fine-tune, Gemini dự phòng, hay "none": AI không trả lời được nhưng vẫn có `facts`
+    source: Literal["phishguard", "gemini", "none"]
+    # Thông tin riêng của trang do code tra ra, không phải AI viết (app/page_facts.py). Chỉ có khi gửi `page`.
+    facts: list[str] = Field(default_factory=list)
+    read_page: bool = False  # câu trả lời có dựa trên nội dung trang (`page.text`)
     # Kết luận mà câu trả lời dựa vào (khi có `url`), để extension báo nếu khác kết quả đang hiện trên popup.
     verdict: Literal["safe", "suspicious", "phishing"] | None = None
 

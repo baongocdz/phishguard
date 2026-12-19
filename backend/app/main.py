@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 
-from . import accounts, admin, chat, gemini_client, service, threatfeeds
+from . import accounts, admin, chat, gemini_client, page_facts, service, threatfeeds
 from .config import settings
 from .deps import get_db
 from .rate_limit import client_ip, limit_by_ip, limit_chat_by_ip
@@ -118,11 +118,25 @@ async def ask_assistant(req: ChatRequest, db=Depends(get_db)):
             raise HTTPException(status_code=422, detail="Đường link không hợp lệ.")
         scan = await service.analyze(db, AnalyzeRequest(url=req.url, hostname=host, protocol=parts.scheme + ":",
                                                         kind="manual"))
+    if scan and req.page and req.page.text.strip():
+        known = await page_facts.page_facts(req.url, req.page, scan)
+        await chat.refresh_shared_url(db)
+        try:
+            text, source = await chat.reply_about_page(req.messages, req.page.text, scan, known)
+            return ChatResponse(reply=text, source=source, verdict=scan.verdict, read_page=True)
+        except chat.ChatUnavailable:
+            raise HTTPException(status_code=503, detail="Trợ lý AI đang tạm nghỉ.")
+    facts = await page_facts.page_facts(req.url, req.page, scan) if scan and req.page else []
     await chat.refresh_shared_url(db)
     try:
-        text, source = await chat.reply(req.messages, req.url, scan)
-        return ChatResponse(reply=text, source=source, verdict=scan.verdict if scan else None)
+        info = page_facts.instruction(req.url, req.page, scan, facts) if facts else ""
+        # Trang sạch: không đưa <scan_result>, vì thấy "safe" là mô hình trả về câu mẫu giống nhau ở mọi trang.
+        shown = None if facts and page_facts.is_clean(scan) else scan
+        text, source = await chat.reply(req.messages, req.url, shown, info)
+        return ChatResponse(reply=text, source=source, verdict=scan.verdict if scan else None, facts=facts)
     except chat.ChatUnavailable:
+        if facts:  # AI tắt thì thông tin tra được vẫn có ích
+            return ChatResponse(reply="", source="none", verdict=scan.verdict, facts=facts)
         raise HTTPException(status_code=503, detail="Trợ lý AI đang tạm nghỉ.")
 
 
