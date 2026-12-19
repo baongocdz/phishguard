@@ -23,11 +23,33 @@ chrome.storage.onChanged.addListener((c, area) => {
   if (area === "local" && ("pwGuard" in c || "pwLens" in c || "pwSites" in c)) void refresh();
 });
 
+/** Gửi tin cho background. Sau khi tải lại tiện ích, mã cũ còn sót trong tab mất `chrome.runtime`: im lặng bỏ qua. */
+async function send<T>(msg: ExtMessage): Promise<T | null> {
+  if (!chrome.runtime?.id) return null;
+  try {
+    return (await chrome.runtime.sendMessage(msg)) as T;
+  } catch {
+    return null;
+  }
+}
+
+// Bấm "Hiện mật khẩu" (con mắt) thì trang đổi ô từ type=password sang type=text: vẫn phải coi là ô mật khẩu.
+const wasPassword = new WeakSet<HTMLInputElement>();
+new MutationObserver((records) => {
+  for (const r of records) {
+    if (r.oldValue === "password" && r.target instanceof HTMLInputElement) wasPassword.add(r.target);
+  }
+}).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+// Trang dựng lại ô mới khi bấm con mắt, hoặc ô hiện sẵn từ đầu: nhận theo tên ô.
+const PW_NAME = /pass|pwd|mat_?khau|matkhau|mật khẩu/i;
+
 /** Ô mật khẩu. Trang lừa đảo hay dùng ô chữ thường + CSS che chữ để trình quản lý mật khẩu không nhận ra. */
 function isSecretField(el: unknown): el is HTMLInputElement {
   if (!(el instanceof HTMLInputElement)) return false;
   if (el.type === "password") return true;
   if (el.type !== "text") return false;
+  if (wasPassword.has(el)) return true;
+  if (PW_NAME.test([el.name, el.id, el.autocomplete, el.getAttribute("aria-label"), el.placeholder].join(" "))) return true;
   const mask = getComputedStyle(el).getPropertyValue("-webkit-text-security");
   return !!mask && mask !== "none";
 }
@@ -39,7 +61,7 @@ function captureLogin(root: ParentNode): void {
   for (const el of Array.from(root.querySelectorAll("input"))) {
     if (!isSecretField(el) || el.value.length < 6 || el.value === lastSaved) continue;
     lastSaved = el.value;
-    void chrome.runtime.sendMessage({ type: "PW_SAVE", password: el.value } satisfies ExtMessage).catch(() => {});
+    void send({ type: "PW_SAVE", password: el.value });
   }
 }
 
@@ -61,8 +83,20 @@ document.addEventListener("keydown", (e) => {
   captureLogin(document);
 }, true);
 // Nhiều trang đăng nhập (Google, ngân hàng) không dùng <form>: bấm nút "Tiếp theo" / "Đăng nhập".
+// Nút đăng nhập ghi đủ kiểu ("Vào học ngay", "Bắt đầu", chỉ một mũi tên...) nên mọi nút đều tính, TRỪ nút
+// "Hiện/Ẩn mật khẩu", "Quên mật khẩu": bấm chúng lúc đang gõ dở thì không được nhớ mật khẩu gõ dở.
+const NOT_LOGIN = /hiện|ẩn|show|hide|quên|forgot/i;
+function isLoginClick(btn: Element): boolean {
+  const text = [btn.textContent, btn.getAttribute("aria-label"), btn.getAttribute("title"),
+    btn instanceof HTMLInputElement ? btn.value : ""].join(" ").trim();
+  if (NOT_LOGIN.test(text)) return false;
+  // Nút chỉ có biểu tượng (con mắt) nằm cùng khung với ô mật khẩu: nút hiện/ẩn mật khẩu.
+  if (!text && Array.from(btn.parentElement?.querySelectorAll("input") ?? []).some(isSecretField)) return false;
+  return true;
+}
 document.addEventListener("click", (e) => {
-  if ((e.target as Element | null)?.closest?.("button, input[type=submit], input[type=button], [role=button], a")) captureLogin(document);
+  const btn = (e.target as Element | null)?.closest?.("button, input[type=submit], input[type=button], [role=button], a");
+  if (btn && isLoginClick(btn)) captureLogin(document);
 }, true);
 
 // ---------- Trang khác: gõ đúng mật khẩu đã nhớ → cảnh báo ----------
@@ -74,9 +108,7 @@ document.addEventListener("input", (e) => {
   timers.set(el, window.setTimeout(async () => {
     const value = el.value;
     if (!lens.has(value.length)) return;
-    const label: string | null = await chrome.runtime
-      .sendMessage({ type: "PW_CHECK", password: value } satisfies ExtMessage)
-      .catch(() => null);
+    const label = await send<string>({ type: "PW_CHECK", password: value });
     if (!label) return;
     blocked = true;
     el.value = "";
@@ -135,15 +167,15 @@ function showAlert(label: string): void {
   const leave = document.createElement("button");
   leave.className = "main";
   leave.textContent = "Rời khỏi trang này";
-  leave.addEventListener("click", () => void chrome.runtime.sendMessage({ type: "PW_LEAVE" } satisfies ExtMessage));
+  leave.addEventListener("click", () => void send({ type: "PW_LEAVE" }));
   const report = document.createElement("button");
   report.textContent = "🚩 Báo trang lừa đảo";
   report.addEventListener("click", async () => {
     report.disabled = true;
-    const ok = await chrome.runtime.sendMessage({
+    const ok = await send({
       type: "REPORT",
       payload: { url: location.href, hostname: location.hostname, kind: "phishing", note: `password-alert:${label}` },
-    } satisfies ExtMessage).catch(() => false);
+    });
     report.textContent = ok ? "Đã gửi, cảm ơn bạn!" : "Gửi thất bại";
   });
   const mine = document.createElement("button");
@@ -151,7 +183,7 @@ function showAlert(label: string): void {
   mine.textContent = "Đây là trang của tôi, đừng cảnh báo ở trang này nữa";
   mine.addEventListener("click", () => {
     blocked = false;
-    void chrome.runtime.sendMessage({ type: "PW_ALLOW" } satisfies ExtMessage);
+    void send({ type: "PW_ALLOW" });
     host.remove();
   });
   btns.append(leave, report, mine);

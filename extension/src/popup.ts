@@ -555,56 +555,63 @@ async function setupPwGuard(tab: chrome.tabs.Tab | undefined): Promise<void> {
   const sites: string[] = Array.isArray(d.pwSites) ? d.pwSites : [];
   const allow: string[] = Array.isArray(d.pwAllow) ? d.pwAllow : [];
 
-  const list = $("pw-list");
-  const clear = (label: string, keys: Record<string, unknown>) => {
-    const a = document.createElement("a");
-    a.href = "#";
-    a.textContent = label;
-    a.addEventListener("click", (e) => {
-      e.preventDefault();
-      void chrome.storage.local.set(keys).then(() => location.reload());
-    });
-    return a;
+  // Danh sách gọn: mỗi trang một dòng, có nút bỏ riêng.
+  const set = (keys: Record<string, unknown>) => void chrome.storage.local.set(keys).then(() => location.reload());
+  const forget = (label: string) => {
+    const left = entries.filter((e) => e.label !== label);
+    set({ pwEntries: left, pwLens: [...new Set(left.map((e) => e.len))], pwSites: sites.filter((s) => s !== label) });
   };
-  list.replaceChildren(entries.length
-    ? `Đang bảo vệ mật khẩu: ${entries.map((e) => e.label).join(", ")}. `
-    : "Chưa nhớ mật khẩu nào: đăng nhập một trang ngân hàng / Google / Facebook… để bắt đầu. ");
-  if (entries.length) list.append(clear("Quên hết", { pwEntries: [], pwLens: [] }));
-  if (allow.length) {
-    list.append(document.createElement("br"), `Không cảnh báo ở: ${allow.join(", ")}. `, clear("Xóa", { pwAllow: [] }));
-  }
+  const row = (icon: string, name: string, note: string, remove: () => void) => {
+    const li = document.createElement("li");
+    const text = document.createElement("span");
+    text.textContent = `${icon} ${name}`;
+    const small = document.createElement("small");
+    small.textContent = note;
+    const x = document.createElement("button");
+    x.textContent = "✕";
+    x.title = `Bỏ ${name}`;
+    x.setAttribute("aria-label", `Bỏ ${name}`);
+    x.addEventListener("click", remove);
+    li.append(text, small, x);
+    return li;
+  };
+  const saved = [...new Set(entries.map((e) => e.label))];
+  const waiting = sites.filter((s) => !saved.includes(s));
+  $("pw-list").replaceChildren(
+    ...saved.map((l) => row("🔒", l, "đã nhớ", () => forget(l))),
+    ...waiting.map((l) => row("⏳", l, "chờ đăng nhập", () => forget(l))),
+    ...allow.map((l) => row("🔕", l, "không cảnh báo", () => set({ pwAllow: allow.filter((x) => x !== l) }))),
+  );
+  $("pw-count").textContent = saved.length ? `Đang bảo vệ ${saved.length} trang` : "Chưa nhớ mật khẩu nào";
 
-  // Trang đang mở chưa được bảo vệ (vd ví điện tử, trang trường) → cho tự thêm.
+  // Trạng thái của trang đang mở.
   let host = "";
   try {
     const u = new URL(tab?.url ?? "");
     if (/^https?:$/.test(u.protocol)) host = u.hostname;
   } catch { /* trang hệ thống */ }
   if (!host) return;
-  const btn = $("pw-add") as HTMLButtonElement;
+  const hint = $("pw-hint");
+  const base = baseDomain(host);
   const mine = protectedGroup(host, sites);
   if (mine) {
-    if (!entries.some((e) => e.label === mine.label)) {
-      $("pw-hint").textContent = `Trang này (${mine.label}) được bảo vệ: đăng nhập một lần để PhishGuard ghi nhớ.`;
-    }
-    if (sites.includes(mine.label)) {
-      btn.textContent = `Bỏ bảo vệ mật khẩu của ${mine.label}`;
-      btn.classList.remove("hidden");
-      btn.addEventListener("click", () => void chrome.storage.local.set({
-        pwSites: sites.filter((s) => s !== mine.label),
-        pwEntries: entries.filter((e) => e.label !== mine.label),
-        pwLens: [...new Set(entries.filter((e) => e.label !== mine.label).map((e) => e.len))],
-      }).then(() => location.reload()));
-    }
+    hint.textContent = saved.includes(mine.label)
+      ? `🔒 ${mine.label}: đã nhớ. Gõ mật khẩu này ở trang lạ sẽ bị cảnh báo.`
+      : `⏳ ${mine.label}: đăng nhập một lần để PhishGuard ghi nhớ.`;
     return;
   }
-  const base = baseDomain(host);
-  btn.textContent = `🔑 Bảo vệ mật khẩu của trang này (${base})`;
+  if (allow.includes(base)) {
+    hint.textContent = `🔕 ${base}: bạn đã tắt cảnh báo ở trang này.`;
+    return;
+  }
+  // Trang chưa được bảo vệ (vd ví điện tử, trang trường) → cho tự thêm.
+  const btn = $("pw-add") as HTMLButtonElement;
+  btn.textContent = `Bảo vệ mật khẩu của ${base}`;
   btn.classList.remove("hidden");
   btn.addEventListener("click", async () => {
     await chrome.storage.local.set({ pwSites: [...sites, base] });
     btn.classList.add("hidden");
-    $("pw-hint").textContent = `Đã thêm ${base}. Đăng nhập lại trang này một lần để PhishGuard ghi nhớ mật khẩu.`;
+    hint.textContent = `⏳ Đã thêm ${base}. Đăng nhập lại trang này một lần để PhishGuard ghi nhớ.`;
   });
 }
 

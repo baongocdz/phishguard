@@ -729,6 +729,98 @@ await test("Mật khẩu: bấm 'Đây là trang của tôi' → không cảnh b
   }
 });
 
+// Trang giả lập tại tên miền thật (chặn request, không gửi gì tới trang thật).
+async function pwAt(host, password, button) {
+  const p = await browser.newPage();
+  await p.setRequestInterception(true);
+  p.on("request", (r) => (r.isNavigationRequest() ? r.respond({ contentType: "text/html; charset=utf-8",
+    // Nội dung thấp xuống: banner cảnh báo của PhishGuard (vd trang *.pages.dev) che mép trên, bấm nút sẽ trúng banner.
+    body: `<!doctype html><title>x</title><body style="padding-top:200px">` +
+      `<div><input id=pw type=password><button id=eye>Hiện</button><button id=eye2 type=button><svg width=16 height=16></svg></button></div>` +
+      `<button id=go>Đăng nhập</button><button id=go2>Vào học ngay →</button>` }) : r.abort()));
+  await p.goto(`https://${host}/`);
+  await sleep(500);
+  await p.type("#pw", password, { delay: 10 });
+  await sleep(1000);
+  const alert = await overlayText(p);
+  if (button) { await p.click(button); await sleep(700); }
+  return { p, alert };
+}
+
+await test("Mật khẩu: dùng chung cho hai trang chính chủ → không báo; trang giả → báo", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ pwSites: [], pwEntries: [], pwLens: [], pwAllow: [] }));
+  for (const host of ["www.facebook.com", "accounts.google.com"]) {
+    const { p, alert } = await pwAt(host, PW, "#go");
+    await p.close();
+    if (alert) throw new Error(`báo nhầm ở ${host}`);
+  }
+  const { p, alert } = await pwAt("trang-gia-xyz.top", PW);
+  await p.close();
+  if (!alert) throw new Error("không báo ở trang giả");
+});
+
+await test("Mật khẩu: gõ dở rồi bấm 'Hiện', hoặc đăng nhập sai một lần → vẫn nhớ mật khẩu đúng", async () => {
+  (await pwAt("www.facebook.com", "go-do-dang", "#eye")).p.close();
+  const { pwEntries } = await pwStore("pwEntries");
+  if (pwEntries.some((e) => e.len === "go-do-dang".length)) throw new Error("nhớ cả mật khẩu gõ dở");
+  (await pwAt("www.facebook.com", "dang-nhap-sai", "#go")).p.close();
+  const { p, alert } = await pwAt("trang-gia-xyz.top", PW);
+  await p.close();
+  if (!alert) throw new Error("quên mật khẩu đúng");
+});
+
+await test("Mật khẩu: trang tự thêm, nút ghi 'Vào học ngay' → vẫn nhớ; nút con mắt không chữ → không nhớ", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ pwSites: ["hoc-ielts.pages.dev"], pwEntries: [], pwLens: [], pwAllow: [] }));
+  (await pwAt("hoc-ielts.pages.dev", "go-do-con-mat", "#eye2")).p.close();
+  (await pwAt("hoc-ielts.pages.dev", PW, "#go2")).p.close();
+  const { pwEntries } = await pwStore("pwEntries");
+  if (pwEntries.some((e) => e.len === "go-do-con-mat".length)) throw new Error("nhớ cả mật khẩu gõ dở (nút con mắt)");
+  if (!pwEntries.some((e) => e.label === "hoc-ielts.pages.dev")) throw new Error("không nhớ mật khẩu khi bấm 'Vào học ngay'");
+  const { p, alert } = await pwAt("trang-gia-xyz.top", PW);
+  await p.close();
+  if (!alert) throw new Error("không báo ở trang khác");
+});
+
+await test("Mật khẩu: đang bấm 'Hiện' (ô thành chữ thường) → vẫn nhớ, vẫn báo", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ pwSites: ["hoc-ielts.pages.dev"], pwEntries: [], pwLens: [], pwAllow: [] }));
+  // Trang thật: bấm "Hiện" trước rồi mới gõ, xong bấm "Vào học ngay".
+  const shown = async (host, button) => {
+    const p = await browser.newPage();
+    await p.setRequestInterception(true);
+    p.on("request", (r) => (r.isNavigationRequest() ? r.respond({ contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><title>x</title><body style="padding-top:200px"><div><input id=pw type=password>` +
+        `<button id=eye onclick="pw.type = pw.type === 'password' ? 'text' : 'password'">Hiện</button></div>` +
+        `<button id=go2>Vào học ngay →</button>` }) : r.abort()));
+    await p.goto(`https://${host}/`);
+    await sleep(500);
+    await p.click("#eye");
+    await p.type("#pw", PW, { delay: 10 });
+    await sleep(1000);
+    const alert = await overlayText(p);
+    if (button) { await p.click(button); await sleep(700); }
+    await p.close();
+    return alert;
+  };
+  await shown("hoc-ielts.pages.dev", "#go2");
+  const { pwEntries } = await pwStore("pwEntries");
+  if (!pwEntries.some((e) => e.label === "hoc-ielts.pages.dev")) throw new Error("không nhớ khi đang hiện mật khẩu");
+  if (!(await shown("trang-gia-xyz.top"))) throw new Error("không báo khi đang hiện mật khẩu");
+});
+
+await test("Mật khẩu: 'trang của tôi' ở a.pages.dev không tắt cảnh báo ở b.pages.dev", async () => {
+  const a = await pwAt("a.pages.dev", PW);
+  if (!a.alert) throw new Error("không báo ở a.pages.dev");
+  await a.p.evaluate(() => document.getElementById("phishguard-pw-alert").shadowRoot.querySelector("button.link").click());
+  await sleep(400);
+  await a.p.close();
+  const again = await pwAt("a.pages.dev", PW);
+  await again.p.close();
+  const b = await pwAt("b.pages.dev", PW);
+  await b.p.close();
+  await worker.evaluate(() => chrome.storage.local.remove(["pwSites", "pwEntries", "pwLens", "pwAllow"]));
+  if (again.alert || !b.alert) throw new Error(`a: ${!!again.alert}, b: ${!!b.alert}`);
+});
+
 // ---------- Nút "Giải thích trang này" ----------
 // Popup mở trong tab thường thì "tab hiện tại" là chính nó → giả lập tab đang xem + kết quả quét.
 // CHAT_LIVE=1: gọi /chat thật (cần E2E_API trỏ tới backend có /chat); không thì giả lập câu trả lời.

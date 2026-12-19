@@ -14,13 +14,22 @@ export interface PwEntry {
 
 const MIN_LEN = 6;
 const MAX_ENTRIES = 20;
+const PER_SITE = 2; // nhớ 2 mật khẩu gần nhất mỗi trang: lỡ đăng nhập sai một lần thì không mất mật khẩu đúng
+
+// Nền tảng cho ai cũng tạo web: mỗi tên con là một trang của một người khác nhau, không được gộp cả nền tảng làm một.
+const PLATFORMS = new Set([
+  "pages.dev", "workers.dev", "herokuapp.com", "github.io", "gitlab.io", "netlify.app", "vercel.app", "web.app", "firebaseapp.com",
+  "onrender.com", "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com", "glitch.me", "surge.sh", "azurewebsites.net",
+  "cloudfront.net", "ngrok-free.app", "trycloudflare.com", "replit.app", "fly.dev", "000webhostapp.com", "godaddysites.com",
+]);
 const ITERATIONS = 100_000;
 
-/** Tên miền gốc: login.vietcombank.com.vn → vietcombank.com.vn; địa chỉ IP / localhost giữ nguyên. */
+/** Tên miền gốc: login.vietcombank.com.vn → vietcombank.com.vn; a.pages.dev giữ nguyên; địa chỉ IP / localhost giữ nguyên. */
 export function baseDomain(host: string): string {
   if (/^[\d.]+$/.test(host) || host.includes(":") || !host.includes(".")) return host;
   const parts = host.split(".");
-  const n = /^(com|net|org|gov|edu|co|ac|info|biz|name|pro|int|health|or|ne|go)\.[a-z]{2}$/.test(parts.slice(-2).join(".")) ? 3 : 2;
+  const n = /^(com|net|org|gov|edu|co|ac|info|biz|name|pro|int|health|or|ne|go)\.[a-z]{2}$/.test(parts.slice(-2).join("."))
+    || PLATFORMS.has(parts.slice(-2).join(".")) ? 3 : 2;
   return parts.slice(-n).join(".");
 }
 
@@ -59,7 +68,7 @@ async function saveEntries(entries: PwEntry[]): Promise<void> {
 export function protectedGroup(host: string, sites: string[]): { label: string; group: string[] } | null {
   const official = officialGroup(host);
   if (official.length) return { label: baseDomain(host), group: official };
-  const site = sites.find((s) => hostInGroup(host, [s]));
+  const site = sites.find((s) => !PLATFORMS.has(s) && hostInGroup(host, [s])); // bản cũ từng lưu cả "pages.dev"
   return site ? { label: site, group: [site] } : null;
 }
 
@@ -70,15 +79,18 @@ export async function savePassword(host: string, password: string): Promise<bool
   const target = protectedGroup(host, sites);
   if (!target) return false;
   const hash = await hashPassword(password);
+  const older = entries.filter((e) => e.label === target.label && e.hash !== hash).slice(0, PER_SITE - 1);
   const rest = entries.filter((e) => e.label !== target.label);
-  await saveEntries([{ ...target, hash, len: password.length, at: Date.now() }, ...rest].slice(0, MAX_ENTRIES));
+  await saveEntries([{ ...target, hash, len: password.length, at: Date.now() }, ...older, ...rest].slice(0, MAX_ENTRIES));
   return true;
 }
 
 /** Gõ mật khẩu ở `host`: trùng mật khẩu của trang được bảo vệ nào khác không? Trả về tên trang đó. */
 export async function checkPassword(host: string, password: string): Promise<string | null> {
-  const { on, entries, allow } = await load();
+  const { on, entries, sites, allow } = await load();
   if (!on || password.length < MIN_LEN || allow.includes(baseDomain(host))) return null;
+  // Trang chính chủ khác (dùng chung mật khẩu cho Facebook và Google) không phải trang giả: không báo động.
+  if (protectedGroup(host, sites)) return null;
   const candidates = entries.filter((e) => e.len === password.length && !hostInGroup(host, e.group));
   if (!candidates.length) return null;
   const hash = await hashPassword(password);

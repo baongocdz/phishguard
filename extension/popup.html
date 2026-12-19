@@ -28,10 +28,13 @@
 
     <hr />
     <label class="toggle"><input type="checkbox" id="pw-guard" /> 🔑 Cảnh báo khi gõ mật khẩu vào trang lạ</label>
-    <p class="url">Khi bạn đăng nhập Google, Facebook, ngân hàng…, PhishGuard nhớ <b>mã băm</b> của mật khẩu ngay trên máy (không lưu mật khẩu, không gửi đi). Gõ lại mật khẩu đó ở trang khác → cảnh báo.</p>
-    <p class="url" id="pw-list"></p>
-    <p class="url" id="pw-hint"></p>
+    <p class="pw-state" id="pw-hint"></p>
     <button id="pw-add" class="btn hidden"></button>
+    <details id="pw-more">
+      <summary id="pw-count"></summary>
+      <ul class="pw-list" id="pw-list"></ul>
+      <p class="url">Chỉ lưu <b>mã băm</b> trên máy này, không lưu và không gửi mật khẩu đi đâu.</p>
+    </details>
 
     <hr />
     <label class="toggle"><input type="checkbox" id="ad-block" /> Chặn chuyển hướng sang trang quảng cáo</label>

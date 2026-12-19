@@ -1,7 +1,7 @@
 # Ghi chú dự án PhishGuard
 
 > File này để tự xem lại: đã làm gì, cấu hình ở đâu, cái gì hay hỏng và vì sao lại làm như vậy.
-> Cập nhật lần cuối: 04/11/2026.
+> Cập nhật lần cuối: 19/12/2026 (rà lại cả file, đối chiếu với code).
 > **Không ghi mật khẩu / API key vào file này** — chúng nằm ở chỗ ghi trong mục 1.
 
 ---
@@ -25,11 +25,14 @@
 | Biến | Dùng cho |
 |---|---|
 | `PHISHGUARD_MONGO_URI` | Chuỗi `mongodb+srv://...` của Atlas |
-| `PHISHGUARD_GEMINI_API_KEY` | Key Gemini (để trống = chỉ dùng luật + ML) |
+| `PHISHGUARD_GEMINI_API_KEY` | Key Gemini (để trống = chỉ dùng luật + ML). Nhiều key thì cách nhau bằng dấu phẩy |
 | `PHISHGUARD_GEMINI_MODEL` | `gemini-flash-lite-latest` (xem mục 6 vì sao) |
 | `PHISHGUARD_ADMIN_TOKEN` | Mật khẩu vào `/dashboard` (để trống = khóa dashboard) |
 | `PHISHGUARD_RATE_LIMIT_PER_MINUTE` | Mặc định 30 lượt/phút/IP |
 | `PHISHGUARD_SAFE_BROWSING_KEY` | Key Google Safe Browsing (để trống = bỏ qua lớp này) |
+| `PHISHGUARD_LLM_URL` | Địa chỉ mô hình chat. Ở máy: `http://127.0.0.1:1234/v1`. Trên Render để trống: `chay_ai.bat` tự ghi địa chỉ vào MongoDB |
+| `PHISHGUARD_LLM_API_KEY` | Key của cổng gác AI, phải giống nhau ở `backend/.env` và Render |
+| `PHISHGUARD_LLM_MODEL` | Tên model trong LM Studio, mặc định `phishguard` |
 
 **Giá trị thật của các key/mật khẩu:** `docs/BI_MAT.local.md` — chỉ có trên máy (đã `.gitignore` theo mẫu
 `*.local.md`), không lên GitHub. Mất file thì xem lại `backend/.env` hoặc Render → Environment.
@@ -48,7 +51,7 @@
 
 ## 2. Tính năng đã làm
 
-### Extension Chrome (`extension/`, bản 0.3.0)
+### Extension Chrome (`extension/`, bản 0.4.0)
 | Tính năng | File chính | Ghi chú |
 |---|---|---|
 | Tự kiểm tra mọi trang đang mở, banner đỏ/cam | `src/content.ts`, `src/background.ts` | Banner dùng Shadow DOM + `textContent` (chống trang độc chèn mã) |
@@ -57,7 +60,7 @@
 | Rê chuột vào link → tooltip nếu đáng ngờ | `src/content.ts` (cuối file) | Chỉ chấm bằng luật trên máy, không gửi gì lên server |
 | Quét **mọi** mã QR trên trang (quishing) — làm lại 02/12/2026 | `src/popup.ts` → `scanQr`, `src/qr.ts` → `scanImage` | Hai nguồn gộp theo nội dung mã: (1) `chrome.scripting.executeScript` vào **mọi khung** lấy ảnh / canvas / SVG / ảnh nền CSS / ảnh tải lười (`data-src`) — **cả phần chưa cuộn tới**, đọc ảnh gốc (popup tải lại ảnh khác tên miền bằng quyền extension); (2) ảnh chụp phần đang thấy (bắt video, canvas khác tên miền). Ra **danh sách**: "Tìm thấy N mã: x lừa đảo, y an toàn…", mã nguy hiểm lên đầu, nút **📍 Chỉ trên trang** (cuộn tới + nháy khung). Mã không phải link: nhận ra **VietQR** (đọc số tài khoản, số tiền), Wi-Fi, gọi điện; link không có `https://` (`www.abc.vn`) vẫn được chấm (`src/qrtext.ts`) |
 | **Rê chuột lên mã QR → tooltip** mã dẫn tới đâu + an toàn không | `src/qrhover.ts` (chạy mọi khung), background `QR_DECODE` | `elementsFromPoint` (bắt cả ảnh bị lớp trong suốt phủ). Ảnh cùng tên miền/canvas đọc tại trang; ảnh khác tên miền thì background tải lại **không kèm cookie** (trang độc không nhờ extension đọc trộm ảnh cần đăng nhập ở web khác được); SVG đổi sang PNG ngay tại trang (service worker không vẽ được SVG). Nhớ kết quả theo link ảnh, ảnh không phải QR thì không hiện gì. Công tắc trong popup (`qrHover`), link được gửi lên server như nút quét |
-| **Cảnh báo gõ mật khẩu vào trang lạ** (02/12/2026, kiểu Password Alert của Google) | `src/pwguard.ts` (trong trang, `document_start`, mọi khung), `src/pwguard-bg.ts` (background) | Đăng nhập ở trang **chính chủ** (thương hiệu trong `brands.json`) hoặc trang người dùng tự thêm trong popup → lưu **mã băm PBKDF2-SHA256 100.000 vòng + muối ngẫu nhiên của máy** (`pwSalt`) và độ dài, **không lưu mật khẩu, không gửi đi**. Gõ ở trang khác (ô password hoặc ô chữ che bằng `-webkit-text-security`): độ dài khớp mới băm để so → trùng thì **xóa ô, chặn gửi form, phủ cảnh báo đỏ** (Rời trang / Báo lừa đảo / "Đây là trang của tôi"), ghi lịch sử 🔑. Tên miền lấy từ `sender.url`, không tin trang tự khai. Bắt được cả trang giả mới tinh mà luật/ML/danh sách chưa biết |
+| **Cảnh báo gõ mật khẩu vào trang lạ** (02/12/2026, kiểu Password Alert của Google) | `src/pwguard.ts` (trong trang, `document_start`, mọi khung), `src/pwguard-bg.ts` (background) | Đăng nhập ở trang **chính chủ** (thương hiệu trong `brands.json`) hoặc trang người dùng tự thêm trong popup → lưu **mã băm PBKDF2-SHA256 100.000 vòng + muối ngẫu nhiên của máy** (`pwSalt`) và độ dài, **không lưu mật khẩu, không gửi đi**. Giữ 2 mật khẩu gần nhất mỗi trang; popup có danh sách trang đang bảo vệ, nút ✕ để bỏ từng trang. Không báo ở trang chính chủ khác. Gõ ở trang khác (ô password hoặc ô chữ che bằng `-webkit-text-security`): độ dài khớp mới băm để so → trùng thì **xóa ô, chặn gửi form, phủ cảnh báo đỏ** (Rời trang / Báo lừa đảo / "Đây là trang của tôi"), ghi lịch sử 🔑. Tên miền lấy từ `sender.url`, không tin trang tự khai. Bắt được cả trang giả mới tinh mà luật/ML/danh sách chưa biết |
 | **Tra số tài khoản trong mã VietQR** (02/12/2026) | `src/qrtext.ts` → `parseVietQr`, popup + `src/qrhover.ts`, backend `/check-account` | Đọc mã BIN ngân hàng + STK (trường 38 chuẩn EMVCo) → tra danh sách bị tố cáo. Popup có nút **🚩 Báo STK này lừa đảo** (bấm 2 lần). STK chưa ai báo hiện "STK chưa bị báo" — **không** gọi là an toàn |
 | Phân tích email đang mở trong Gmail | `src/gmail.ts` | Dựa vào class DOM của Gmail (`h2.hP`, `span.gD`, `div.a3s` **đang hiển thị**) → **Gmail đổi giao diện là hỏng**. Hiện thanh "đang kiểm tra" → xanh (an toàn) / đỏ, cam (nguy hiểm). Popup trên Gmail hiện kết quả **email đang mở** (lưu theo tab). Tắt được trong popup. **Đã thử thật 19/10/2026: chạy** |
 | Báo kết quả sai (chặn nhầm / báo lừa đảo) | `src/popup.ts` → `/report` | Hiện trong dashboard để duyệt |
@@ -76,11 +79,13 @@
 | `POST /analyze` | Kiểm tra 1 trang/URL. Trường `kind`: `page` (extension), `qr`, `manual` (dán vào web) |
 | `POST /predict-url` | Chỉ mô hình học máy chấm tên miền: `{label, probability, reasons[], model, used_in_analyze}` (để thử/so sánh; kết luận đầy đủ dùng `/analyze`) |
 | `POST /analyze-email` | Kiểm tra email hoặc tin nhắn SMS (tin nhắn = email chỉ có `body`) |
+| `POST /chat` | Trợ lý AI: mô hình fine-tune ở máy cá nhân → Gemini dự phòng → 503 (web hiện câu soạn sẵn). Giới hạn 10 câu/phút/IP. Xem mục 10 |
 | `POST /report` | Người dùng báo sai |
 | `POST /check-account` | `{bank, account}` (BIN 6 số + STK từ VietQR) → `{verdict: unknown/suspicious/phishing, bank_name, reporters, reasons}`. `app/accounts.py`: quản trị viên xác nhận (`scam_accounts`) → `phishing`; ≥ `report_threshold` **người khác nhau** báo trong 90 ngày (`account_reports`, IP băm như `/report`) → `suspicious`; còn lại `unknown` |
 | `POST /report-account` | Báo STK lừa đảo |
 | `GET/POST /admin/accounts`, `DELETE /admin/accounts/{bank}/{stk}`, `DELETE /admin/account-reports/{bank}/{stk}` | Dashboard: xem STK bị báo, xác nhận lừa đảo, gỡ xác nhận, bỏ qua (xóa báo cáo) |
 | `GET /admin/stats`, `/admin/events`, `/admin/reports`, `/admin/lists/{whitelist|blacklist}` | Cho dashboard, cần header `X-Admin-Token` |
+| `DELETE /admin/reports/{id}`, `POST /admin/feeds/openphish`, `POST /admin/lists/{tên}`, `DELETE /admin/lists/{tên}/{tên miền}` | Dashboard: xóa báo cáo, cập nhật OpenPhish, thêm / xóa tên miền trong danh sách |
 | `GET /`, `/dashboard`, `/about`, `/static/*` | Trang web (file trong `app/web/`) |
 | `GET /public-stats` | Con số tổng + kết quả đánh giá cho trang `/about` (không có tên miền) |
 | `GET /eval/*` | Ảnh ROC / ma trận nhầm lẫn (thư mục `eval/results/`) |
@@ -94,14 +99,15 @@
    dashboard. Chỉ lưu đúng tên máy (abc.pages.dev), không chặn cả nền tảng; mục cũ tự xóa sau 7 ngày.
 3b. Google Safe Browsing (`app/safebrowsing.py`) → Google đánh dấu thì lừa đảo ngay.
 4. Bộ luật `app/heuristics.py`: HTTPS, IP, `@`, tên miền dài/nhiều gạch, punycode,
-   **giả mạo thương hiệu** (26 thương hiệu, bắt cả `faceb00k`), **đuôi tên miền rẻ** (`.top`, `.xyz`...),
+   **giả mạo thương hiệu** (38 thương hiệu, bắt cả `faceb00k`), **đuôi tên miền rẻ** (`.top`, `.xyz`...),
    **từ khóa dụ dỗ** (`login`, `xacminh`...), **tên miền na ná** (`vietcornbank`, `netfllx`: ký tự gần
    giống rn→m, vv→w hoặc sai 1–2 ký tự, chỉ với thương hiệu ≥ 6 ký tự).
 4b. **Trang cờ bạc / cá cược** (`GAMBLING_WORDS` trong `heuristics.py`): ≥ 2 từ khóa nhà cái trong **tiêu đề**
-   (hoặc ≥ 3 trong tiêu đề + chữ trên trang) → +0.35 (đáng ngờ). Đích của quảng cáo trên web phim lậu
+   (hoặc ≥ 3 trong tiêu đề + chữ trang gửi lên, hoặc ≥ 4 từ do extension dò cả trang, trừ trang phổ biến), hoặc **tên miền** giống tên nhà cái (`GAMBLING_HOST`) → +0.35 (đáng ngờ). Đích của quảng cáo trên web phim lậu
    (NET88: "Nhà cái uy tín, Thể thao, Casino, Nổ hũ, Tài xỉu"). Không dùng "đánh bạc" để bài báo không bị bắt nhầm.
-   Chỉ có ở backend (extension offline không có tiêu đề/nội dung).
-5. Mô hình ML `app/ml.py` cộng tối đa **0.3** điểm (bỏ qua tên miền chính chủ của thương hiệu).
+   Extension tự dò chữ ngay trong trình duyệt, chỉ gửi từ khớp; khi không gọi được backend thì extension chỉ xét tên miền.
+5. Mô hình ML XGBoost (`app/url_model.py`, gọi từ `app/ml.py`) cộng tối đa **0.3** điểm (bỏ qua tên miền chính chủ, trang phổ biến,
+   `.gov`/`.edu`, nơi người dùng tự đăng nội dung; xem mục 6).
 5b. **Cộng đồng báo cáo**: ≥ 3 người KHÁC NHAU báo lừa đảo trong 30 ngày → +0.3 (`apply_community`).
     Người báo lưu bằng mã băm IP (không lưu IP); tên miền tin cậy/chính chủ không bị ảnh hưởng.
 5c. **Tuổi tên miền** (`app/domain_age.py`, RDAP): < 14 ngày +0.3, < 90 ngày +0.15. Chỉ tra khi dán link/QR,
@@ -142,15 +148,17 @@ Khóa cache email gồm cả danh sách link.
 - Dataset: **PhiUSIIL** (UCI), tải ở https://archive.ics.uci.edu/dataset/967 (không để trong repo, ~57MB).
 - Chạy lại: `python -m eval.evaluate <file.csv> --gemini 60` → ghi `eval/results/REPORT.md`, ảnh ROC,
   ma trận nhầm lẫn và **ghi đè** `app/ml_model.json`.
-- Kết quả (test 43.808 tên miền):
+- Kết quả (test 43.808 tên miền; **bản đang chạy là dòng Luật + XGBoost**, số liệu từ `URL_MODEL_REPORT.md`):
 
 | | Precision | Recall | Chặn nhầm |
 |---|---|---|---|
 | Chỉ luật | 0.975 | 0.028 | 0.0% |
-| Chỉ ML | 0.882 | 0.758 | 6.3% |
-| **Luật + ML** | **0.986** | **0.641** | **0.6%** |
+| Chỉ ML (Logistic Regression, cũ) | 0.882 | 0.758 | 6.3% |
+| Luật + ML (Logistic Regression, cũ) | 0.986 | 0.641 | 0.6% |
+| Chỉ XGBoost | 0.954 | 0.724 | 2.2% |
+| **Luật + XGBoost (đang dùng)** | **0.991** | **0.656** | **0.4%** |
 
-- ML ngang Gemini (0.797 accuracy trên 59 mẫu) nhưng nhanh hơn ~80.000 lần (0,033 ms so với 2.644 ms, theo REPORT.md).
+- ML (bản Logistic Regression cũ) ngang Gemini (0.797 accuracy trên 59 mẫu) nhưng nhanh hơn ~80.000 lần (0,033 ms so với 2.644 ms, theo REPORT.md).
 - **Mô hình email/tin nhắn** (`eval/evaluate_text.py`, dữ liệu `ealvaradob/phishing-dataset` file
   `texts.json` trên Hugging Face, Apache-2.0, 20.137 email/SMS tiếng Anh): test 4.028 văn bản —
   Precision 0.974, Recall 0.958, F1 0.966, ROC-AUC 0.996, chặn nhầm 1.6%. Báo cáo: `eval/results/TEXT_REPORT.md`.
@@ -160,8 +168,8 @@ Khóa cache email gồm cả danh sách link.
 ### Test (4 lớp)
 | Lớp | Lệnh | Kiểm tra gì | Số kịch bản |
 |---|---|---|---|
-| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến, **tra STK VietQR** | 183 |
-| Extension trong Chrome thật | `cd extension` → `npm run build` → `npm run e2e` | Banner, tooltip, chặn quảng cáo (danh sách + **tab tự bật của mạng lạ** + URL `utm_medium=…popup…`), affiliate, "Mở lần này", công tắc, popup, **Gmail giả lập** (cả mở thư khác không F5), **tab-under, cửa sổ nhỏ**, không chặn nhầm Back/form, **quét QR trong popup** (trang 10 mã: ảnh khác tên miền, canvas VietQR, PNG nền trong suốt, SVG phải cuộn mới thấy, 6 mã trong 1 ảnh; chạy trên bản sao `dist-e2e/` có quyền `<all_urls>` vì Puppeteer không bấm được icon), **rê chuột lên mã QR** (tooltip, đổi mã, rời ảnh thì tắt, ảnh thường không hiện), **STK VietQR bị tố cáo** (popup + tooltip; giả lập `fetch` trong service worker nên không cần backend mới), **cảnh báo mật khẩu** (nhớ mã băm, gõ ở trang khác → cảnh báo + xóa ô + chặn form, mật khẩu khác không báo, "đây là trang của tôi"). `ONLY="Mật khẩu" npm run e2e` → chỉ chạy test có chữ đó | 38 |
+| Đơn vị backend | `cd backend` → `.venv\Scripts\python -m pytest -q` | Luật, ML, email, cache, admin, rate limit, link rút gọn, Safe Browsing, tuổi tên miền, OpenPhish, cộng đồng, trang cờ bạc, link chính chủ Google, **bộ mẫu báo nhầm 87 ca** (`tests/test_corpus.py`), học máy bỏ qua trang phổ biến, **tra STK VietQR**, trợ lý chat, cổng gác AI | 275 |
+| Extension trong Chrome thật | `cd extension` → `npm run build` → `npm run e2e` | Banner, tooltip, chặn quảng cáo (danh sách + **tab tự bật của mạng lạ** + URL `utm_medium=…popup…`), affiliate, "Mở lần này", công tắc, popup, **Gmail giả lập** (cả mở thư khác không F5), **tab-under, cửa sổ nhỏ**, không chặn nhầm Back/form, **quét QR trong popup** (trang 10 mã: ảnh khác tên miền, canvas VietQR, PNG nền trong suốt, SVG phải cuộn mới thấy, 6 mã trong 1 ảnh; chạy trên bản sao `dist-e2e/` có quyền `<all_urls>` vì Puppeteer không bấm được icon), **rê chuột lên mã QR** (tooltip, đổi mã, rời ảnh thì tắt, ảnh thường không hiện), **STK VietQR bị tố cáo** (popup + tooltip; giả lập `fetch` trong service worker nên không cần backend mới), **cảnh báo mật khẩu** (nhớ mã băm, gõ ở trang khác → cảnh báo + xóa ô + chặn form, mật khẩu khác không báo, "đây là trang của tôi", dùng chung mật khẩu, nút "Hiện", trang pages.dev), **nút Giải thích trang này**, **trang cờ bạc**. `ONLY="Mật khẩu" npm run e2e` → chỉ chạy test có chữ đó | 49 (thêm 1 khi `CHAT_LIVE=1`) |
 | Trang web + dashboard | bật backend ở máy → `npm run web-test -- http://localhost:8000 <mã quản trị>` | 4 tab (tải ảnh QR thật), **VietQR → tra STK, không coi là link**, **camera giả phát video QR**, PWA, báo sai, /about, dashboard (cả **STK bị tố cáo**: xác nhận/gỡ/dọn), OpenPhish, giao diện 390px. Muốn không đụng Atlas: chạy MongoDB tạm `docker run -d --name pg-test-mongo -p 27099:27017 mongo:7`, backend với `PHISHGUARD_MONGO_URI=mongodb://localhost:27099 PHISHGUARD_DB_NAME=phishguard_test PHISHGUARD_ADMIN_TOKEN=test-admin` (thêm `PYTHONUTF8=1` khi chạy `scripts.seed`) | 19 |
 | Server thật | `cd backend` → `.venv\Scripts\python -m scripts.smoke [--admin <mã>]` | Gọi đủ chức năng trên Render | 15–16 |
 
@@ -169,7 +177,7 @@ Khóa cache email gồm cả danh sách link.
   Test trình duyệt (e2e, web-test) chỉ chạy ở máy (dùng Chrome for Testing do Puppeteer tải về `~/.cache/puppeteer`).
 - Thêm `HEADFUL=1` trước lệnh e2e/web-test để xem trình duyệt chạy.
 
-- Backend: `cd backend && .venv\Scripts\python -m pytest -q` → **139 test**, không cần MongoDB
+- Backend: `cd backend && .venv\Scripts\python -m pytest -q` → **275 test** (chạy lại 19/12/2026: đạt hết), không cần MongoDB
   (dùng DB giả; `tests/conftest.py` chặn gọi Gemini và Safe Browsing thật).
 - **Kiểm tra server thật trước demo:** `cd backend` → `.venv\Scripts\python -m scripts.smoke`
   (thêm `--admin <mã>` để thử dashboard; truyền `http://localhost:8000` để thử bản ở máy).
@@ -239,11 +247,13 @@ Khóa cache email gồm cả danh sách link.
 
 - **Nút quét QR trong popup:** test tự động đã chạy được phần chụp → đọc mã → chấm (bản sao có quyền `<all_urls>`). Phần quyền thật (`activeTab` khi bấm icon) vẫn nên thử tay một lần trước khi demo.
 - **Quét QR:** chưa đọc được mã trong **video đang chạy** ngoài phần đang thấy, mã **dính sát nhau không có viền trắng**, mã quá mờ/nghiêng mạnh. Tooltip không đọc được canvas có vẽ ảnh khác tên miền (canvas "bẩn") — nút quét trong popup vẫn bắt được nếu mã đang hiện. Thêm quyền `scripting` (Chrome không hỏi lại người dùng vì quyền này không có cảnh báo).
-- **Cảnh báo mật khẩu:** chỉ cảnh báo **sau khi** đã gõ đủ mật khẩu — trang độc có thể đã đọc từng phím (vì vậy cảnh báo bảo người dùng đổi mật khẩu ngay). Mã băm lưu trên máy: mật khẩu yếu vẫn có thể bị dò ngược nếu máy bị chiếm (PBKDF2 100.000 vòng làm chậm việc này). Dùng chung một mật khẩu ở nhiều trang thật → sẽ bị cảnh báo ở các trang đó (bấm "Đây là trang của tôi"). Chưa thử tay trên trang đăng nhập thật (Google, ngân hàng) — nên thử một lần trước khi demo.
-- **Tra STK VietQR:** cần **deploy backend mới lên Render** (bản đang chạy chưa có `/check-account` → extension hiện "không tra được STK"). Danh sách mã BIN → tên ngân hàng (`app/accounts.py`) mới có 30 ngân hàng phổ biến; ví điện tử (MoMo, ZaloPay) chưa có. Chưa có dữ liệu STK lừa đảo thật — chỉ có những gì người dùng báo.
+- **Cảnh báo mật khẩu:** chỉ cảnh báo **sau khi** đã gõ đủ mật khẩu — trang độc có thể đã đọc từng phím (vì vậy cảnh báo bảo người dùng đổi mật khẩu ngay). Mã băm lưu trên máy: mật khẩu yếu vẫn có thể bị dò ngược nếu máy bị chiếm (PBKDF2 100.000 vòng làm chậm việc này). Dùng chung mật khẩu ở trang thật **không có trong danh sách thương hiệu** → vẫn bị cảnh báo ở trang đó (bấm "Đây là trang của tôi"). Chưa thử tay trên trang đăng nhập thật (Google, ngân hàng) — nên thử một lần trước khi demo.
+- **Tra STK VietQR:** code `/check-account` (commit `a3ea615`) đã nằm trong bản Render chạy từ 16/12/2026 (`3e57162`), nhưng xem dòng dưới. Danh sách mã BIN → tên ngân hàng (`app/accounts.py`) mới có 30 ngân hàng phổ biến; ví điện tử (MoMo, ZaloPay) chưa có. Chưa có dữ liệu STK lừa đảo thật — chỉ có những gì người dùng báo.
+- **Tra STK trên Render chưa xác nhận được (19/12/2026):** gọi `/check-account` bằng curl 2 lần đều bị Cloudflare chặn (429, trang "Just a moment...", `Cf-Mitigated: challenge`), không phải giới hạn lượt của backend. Chưa thử bằng trình duyệt / extension: cần thử trước buổi demo, nếu cũng bị chặn thì chạy backend ở máy.
 - **Test e2e hay hỏng ngẫu nhiên** (có từ trước, đã thử trên code gốc 02/12/2026): test popunder chờ 8 giây và test Gmail chờ backend Render → mỗi lần chạy lỗi 1–2 test khác nhau. Chạy lại hoặc dùng `E2E_API=http://localhost:8000`.
 - Chặn tab quảng cáo tự bật: trang **hợp lệ** mở web khác bằng nút (không phải link), vd nút "Thanh toán" sang cổng lạ,
-  sẽ bị hiện trang cảnh báo → bấm "Mở lần này" / "Luôn cho phép". Chưa chặn kiểu "tab-under" (tab cũ bị đổi sang quảng cáo).
+  sẽ bị hiện trang cảnh báo → bấm "Mở lần này" / "Luôn cho phép".
+  Kiểu "tab-under" (tab cũ bị đổi sang quảng cáo) đã chặn được, xem mục 2.
 - Gmail: phụ thuộc class DOM, Gmail đổi giao diện là phải sửa `src/gmail.ts`. Chưa đọc được Reply-To trong Gmail.
 - Rate limit lưu trong RAM, lấy IP từ `X-Forwarded-For` → người cố tình giả IP vẫn vượt được. Khởi động lại là mất bộ đếm.
 - ML chỉ học từ **tên miền**; dữ liệu hợp lệ của PhiUSIIL ít tên miền Việt Nam.
@@ -265,14 +275,14 @@ Khóa cache email gồm cả danh sách link.
   `https://www.<domain>` không có đường dẫn → train trên URL đầy đủ sẽ đạt ~100% vô nghĩa.
 - **Cảnh báo mật khẩu lưu mã băm, không lưu mật khẩu; so ở background:** content script chỉ biết **độ dài** cần quan tâm → chỉ gửi đi so khi độ dài khớp (đỡ băm mỗi phím), mã băm và muối ở `chrome.storage.local`. Băm ở background vì trang http không có `crypto.subtle`.
 - **STK chưa ai báo = "chưa bị báo", không phải "an toàn"; cần ≥ 3 người khác nhau mới cảnh báo:** STK lừa đảo mới mở chưa ai báo; ngược lại một người (hoặc đối thủ cạnh tranh) không được tự mình bôi đen STK của shop thật. Quản trị viên xác nhận mới lên mức "lừa đảo".
-- **ML là "điểm cộng" tối đa 0.3, không tự kết luận lừa đảo:** ML một mình chặn nhầm 6.3%; cộng vào luật
-  giữ chặn nhầm 0.6%. Trang bị ML nghi ngờ sẽ được Gemini xem tiếp.
+- **ML là "điểm cộng" tối đa 0.3, không tự kết luận lừa đảo:** XGBoost một mình chặn nhầm 2.2% (mô hình cũ 6.3%); cộng vào luật
+  còn 0.4% (cũ 0.6%). Trang bị ML nghi ngờ sẽ được Gemini xem tiếp.
 - **Học máy không cộng điểm cho trang phổ biến (Tranco top 10.000):** mô hình học từ PhiUSIIL nên coi
   subdomain là dấu hiệu lừa đảo (mail.yahoo.com 100%). Không bỏ hẳn subdomain vì chỉ chấm tên miền gốc làm
   Recall tụt 0.640 → 0.512; danh sách phổ biến (trừ nền tảng bị lạm dụng, lấy từ tập train) gần như không mất
   Recall (0.639). Bộ luật vẫn chạy với các trang này.
 - **ML chạy bằng Python thuần từ file JSON:** không phải cài scikit-learn trên Render (nhẹ, build nhanh).
-- **Mô hình tên miền là XGBoost (nhánh `ai-features`, 28/10/2026)** thay Logistic Regression: n-gram ký tự +
+- **Mô hình tên miền là XGBoost (28/10/2026, đã gộp vào `main`)** thay Logistic Regression: n-gram ký tự +
   18 đặc trưng (`app/url_features.py`, dùng chung train/chạy). Cùng cách chia test: luồng thật Recall 0.641 → 0.656,
   Precision 0.986 → 0.991, FPR 0.6% → 0.4%. Ngưỡng cộng 0.3 điểm = 0.80, chọn trên **validation** (10% của train).
   Chấm bằng Python thuần (`app/url_model.py`, 17 MB RAM; thư viện xgboost cần ~130 MB), lệch xgboost < 1e-6;
@@ -293,12 +303,14 @@ Khóa cache email gồm cả danh sách link.
   popunder/chuyển hướng cưỡng ép.
 - **Không chép danh sách ABPVN vào repo** (giấy phép GPLv3) — chỉ học cách phân loại.
 
-## 7. Hướng phát triển (đã nghiên cứu, chưa làm)
+## 7. Hướng phát triển
 
 1. ~~Google Safe Browsing~~, ~~tên miền na ná~~, ~~mở link rút gọn~~ — **đã làm** (19/10/2026).
 2. Mô hình email/tin nhắn tiếng Việt (cần dữ liệu tiếng Việt có nhãn).
-4. Đồng bộ blacklist tự động từ OpenPhish / URLhaus; tải bộ lọc ABPVN lúc chạy thay vì chép vào repo.
-5. Chế độ chặn popup "nghiêm ngặt" kiểu Popup Blocker (strict): bắt `window.open` để chặn cả mạng quảng cáo lạ.
+3. RAG cho trợ lý chat, quiz, mẹo mỗi ngày, địa chỉ tunnel cố định (cắt khỏi đợt 12/2026, xem mục 10).
+4. ~~Đồng bộ blacklist từ OpenPhish~~ — **đã làm**. Còn lại: URLhaus; tải bộ lọc ABPVN lúc chạy thay vì chép vào repo.
+5. Chế độ chặn popup "nghiêm ngặt" kiểu Popup Blocker (strict): bắt `window.open` để chặn ngay từ đầu
+   (hiện đã chặn tab của mạng lạ theo hành vi, sau khi tab mở ra).
 6. LLM chạy trên máy (Ollama) để email không phải gửi ra ngoài.
 7. Nhận diện QR độc từ hình ảnh mã QR (theo nghiên cứu fouadtrad, AUC 0.91).
 
@@ -319,6 +331,12 @@ thức của hãng — hãng không công bố danh sách đầy đủ):
 2. Mở trang có nhiều mã QR → **rê chuột lên một mã** (tooltip) → popup → **Quét mã QR trên trang** → danh sách, bấm 📍 Chỉ trên trang.
 2b. Popup → bật 🔑 "Bảo vệ mật khẩu của trang này" ở một trang đăng nhập thử → đăng nhập → mở trang giả, gõ cùng mật khẩu → cảnh báo đỏ.
 2c. Trang web `/` → tab Mã QR → tải ảnh VietQR → hiện STK, ngân hàng, số tiền; dashboard → xác nhận STK lừa đảo → quét lại thấy "Lừa đảo".
+2d. **Tra STK trong mã VietQR (khoảng 2 phút):** bấm đúp `mo_trang_demo.bat`, dùng mã VietQR giả (Vietcombank, STK `0000123456`, 150.000đ).
+   (1) Rê chuột lên mã → tooltip: chưa ai báo, không có nghĩa là an toàn. (2) Popup → Quét mã QR trên trang → 🚩 Báo STK này lừa đảo.
+   (3) `/dashboard` → ⛔ Xác nhận lừa đảo (STK phải có người báo trước thì mới hiện nút này). (4) Tải lại trang demo, quét lại → Lừa đảo.
+   (5) Dọn để demo lại: bấm ✕ gỡ STK và Bỏ qua để xóa báo cáo. Chỉ báo STK giả, không báo STK thật.
+   Hỏi đáp: ngân hàng nào dùng chuẩn VietQR cũng tra được (tra theo cặp mã ngân hàng + STK); ngân hàng ngoài `BANKS` hiện "ngân hàng mã 97xxxx".
+   Hệ thống tra danh sách cộng đồng báo, không kết nối ngân hàng nên không biết tên chủ tài khoản.
 3. Trang web `/` → tab Email → "Điền email mẫu" → 6 lý do.
 4. `extension/test/ad-redirect.html` → bấm thử → trang cảnh báo quảng cáo / affiliate.
 5. `/about` → trình bày kiến trúc + kết quả đánh giá (dùng thay slide).
@@ -355,25 +373,36 @@ thức của hãng — hãng không công bố danh sách đầy đủ):
 | `d86e616` | Danh sách đen tự cập nhật từ OpenPhish |
 | `dcf7417` | Tự học từ báo cáo cộng đồng |
 | `89c91fb` | Quét QR bằng camera + PWA |
+| `f9ff2d7` | Làm mới giao diện web |
+| `1f2bcb3`, `6fc3a9e` | Chặn tab quảng cáo của mạng lạ, tab-under; Gmail kiểm tra khi mở thư khác |
+| `9200214` | Cảnh báo trang cờ bạc |
+| `6df34ce`, `fa286ea` | Rà soát báo nhầm lần 1 và lần 2 |
+| `a3ea615` | Quét nhiều mã QR + tooltip, cảnh báo mật khẩu, tra STK VietQR |
+| `1dddf26`, `f986ff7` | Trợ lý chat dùng mô hình fine-tune; dự phòng Gemini, chặn bịa thông tin |
+| `edb53d5` | Nút "Giải thích trang này" |
+| `3e57162` | Gộp `ai-features` và `main` |
+| `474243b`, `c265095` | Tự cập nhật địa chỉ tunnel; Zero Trust và bài học an toàn trong chat |
+| `cbf049e` | Bắt trang cờ bạc theo tên miền, thêm 10 thương hiệu |
 
-## 10. Tiến độ kế hoạch AI (nhánh `ai-features`) — cập nhật 15/12/2026
+## 10. Tiến độ kế hoạch AI — cập nhật 19/12/2026
 
 Kế hoạch gốc: `PHISHGUARD_AI_PLAN.md` (8 giai đoạn). Thứ tự đã thống nhất: 1 → 2 → 3 → 4 → 6 → 5 → quiz → 7 → 8.
-Làm trên nhánh `ai-features` (Render chỉ deploy `main`, nên bản chạy thật không bị ảnh hưởng).
+Lúc đầu làm trên nhánh `ai-features`; từ 16/12/2026 đã gộp vào `main` và làm tiếp trên `main` (Render deploy từ `main`).
 
 | Giai đoạn | Trạng thái |
 |---|---|
 | 0. Khảo sát kiến trúc | Xong |
 | 1. Mô hình URL XGBoost | **Xong** (xem mục 6). Báo cáo: `backend/eval/results/URL_MODEL_REPORT.md` |
-| 2. Dữ liệu trợ lý chat | **Xong** (2.107 mẫu) — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu). Bước tiếp: chấm sơ bộ bằng Qwen3-32B rồi duyệt |
+| 2. Dữ liệu trợ lý chat | **Xong** (2.107 mẫu) — đã sinh 2.749 bản nháp bằng Qwen3-14B trên Kaggle (`training/chat_data/data/drafts.jsonl`, đã bỏ trùng → `to_review.jsonl` 2.615 mẫu), rồi chấm bằng Qwen3-32B và kiểm tra mẫu ngẫu nhiên |
 | 3. Fine-tune | **Xong** (16/12/2026), GGUF chạy được trên RX 580 |
-| 4. Trợ lý chat | **Xong** (16/12/2026): backend, web, nút trong extension. Chưa deploy |
-| 5–8 | Chưa làm (giai đoạn 5 đã cắt khỏi đợt này) |
+| 4. Trợ lý chat | **Xong** (16/12/2026): backend, web, nút trong extension. Đã chạy trên web thật |
+| 5. RAG, 6, quiz | Giai đoạn 5 và quiz đã cắt khỏi đợt này; giai đoạn 6 chưa ghi nhận kết quả |
+| 7. Đánh giá (rút gọn) | Đã so sánh gốc / fine-tune trên 85 câu test, đo độ trễ. Chưa có người chấm |
+| 8. Đưa ra internet | **Xong** (16/12/2026): Cloudflare Tunnel + cổng gác, địa chỉ tự cập nhật |
 
 **Trợ lý chat bản demo (04/11/2026, để báo cáo tiến độ; đã thay bằng mô hình thật 16/12/2026):** nút "Hỏi trợ lý" ở trang `/` (`backend/app/web/chat.js`).
 Chưa có mô hình AI: câu hỏi được trả lời **soạn sẵn theo từ khóa**; link trong tin nhắn thì gọi `/analyze` thật. Trên khung
 chat có nhãn "Bản demo". Chỉ chạy ở trang web, chưa có trong extension. Có mô hình thật (giai đoạn 3) thì thay `chatScripted`.
-Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app --port 8000`, mở http://localhost:8000).
 
 **Lỗi đã sửa cùng đợt:** XGBoost chấm `localhost` 97% lừa đảo (cụm "host", entropy) → trang ở máy bị banner "đáng ngờ".
 `ml_skipped` nay bỏ qua tên máy không có dấu chấm; `CACHE_VERSION` v11.
@@ -383,7 +412,7 @@ Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app 
 (1 trong 4 lần chạy, chưa tìm nguyên nhân). Ngày 16/12/2026 test "Tab mở trống rồi mới gán địa chỉ quảng cáo" lỗi 1 trong 3 lần chạy
 đủ bộ (cũng chưa rõ nguyên nhân; hai lần sau đạt hết). Thêm `CHAT_LIVE=1` để thử nút giải thích với AI thật.
 
-**Việc tiếp theo (theo thứ tự):**
+**Các bước đã theo (lập trước 15/12/2026, giữ lại để tham khảo; bước 1–4 đã xong, đã gộp vào `main`; kết quả ở dưới):**
 1. Kaggle: notebook mới → import `training/kaggle/judge_drafts.ipynb` (bản code `f46a82a4`) → GPU T4 x2, Internet On →
    chạy ô 1–5 với `LIMIT = 30`, xem phân bố điểm, chỉnh tiêu chí (`judge.py`, `common.FACTS`) nếu cần →
    `LIMIT = 0` chấm hết → tải `judged.jsonl` về `training/chat_data/data/` → **Stop session**.
@@ -420,7 +449,7 @@ Chỉ có trên `ai-features`, nên demo chạy ở máy (`uvicorn app.main:app 
 
 **Cách triển khai chatbot (quyết định 15/12/2026):** model chạy ở **máy cá nhân** (LM Studio), mở ra ngoài bằng
 **Cloudflare Tunnel**; backend trên Render gọi vào qua URL tunnel + API key (web/extension **không** gọi thẳng vào máy).
-Render free không đủ RAM chạy model. Dùng *quick tunnel* (`cloudflared tunnel --url http://localhost:1234`, miễn phí,
+Render free không đủ RAM chạy model. (Từ 16/12/2026 địa chỉ tự cập nhật qua MongoDB, không phải sửa tay trên Render nữa; xem "Địa chỉ tunnel tự cập nhật" ở dưới.) Dùng *quick tunnel* (`cloudflared tunnel --url http://localhost:1234`, miễn phí,
 không cần tên miền) → **mỗi lần chạy lại đổi URL, phải sửa biến môi trường trên Render**. Máy tắt → chatbot chuyển dự phòng.
 Trước buổi demo: bật máy, LM Studio, tunnel, kiểm tra URL trên Render.
 
@@ -527,7 +556,7 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
   bộ lọc số điện thoại / tên miền / điều luật trong `chat.py`. Gặp ca mới thì ghi thêm vào mục 2 của báo cáo đó.
 - Cấu hình: `PHISHGUARD_LLM_URL`, `PHISHGUARD_LLM_MODEL`, `PHISHGUARD_LLM_API_KEY`. Để trống URL = tắt AI.
 - **Cho Render gọi mô hình ở máy (16/12/2026):** bấm đúp `chay_ai.bat` (`backend/scripts/share_ai.py`): nạp mô hình → bật cổng gác
-  (127.0.0.1:1235) → mở Cloudflare quick tunnel → tự thử → in địa chỉ để dán vào `PHISHGUARD_LLM_URL` trên Render. Địa chỉ đổi mỗi lần chạy.
+  (127.0.0.1:1235) → mở Cloudflare quick tunnel → tự thử → ghi địa chỉ vào MongoDB để Render tự đọc. Địa chỉ đổi mỗi lần chạy.
   **Vì sao cần cổng gác:** LM Studio nhận cả key sai và cho gọi mọi chức năng (tải/gỡ model). Cổng gác chỉ mở `POST /v1/chat/completions`,
   bắt buộc có key, cố định model, tối đa 400 token. Test: `backend/tests/test_share_ai.py`.
 - **Riêng tư:** LM Studio mặc định ghi nội dung chat vào `~/.lmstudio/server-logs/`, trái với lời hứa "không lưu nội dung chat". Phải đặt
@@ -564,6 +593,22 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
 - **Thêm 10 thương hiệu:** VPBank, HDBank, VNPAY, VNeID, Viettel, VinaPhone, MobiFone, TikTok, Roblox, Steam. Báo nhầm 210 → 211 / 10.057 (thêm tiktokio.com).
   Chưa thêm EVN, GHN, Tiki, MSB: tên quá ngắn, dễ báo nhầm. `CACHE_VERSION` v14.
 - **Trên Render, Safe Browsing không chạy** (trang thử của Google không bị bắt, ở máy thì bắt được): nhiều khả năng thiếu `PHISHGUARD_SAFE_BROWSING_KEY`.
-- Test extension với backend ở máy: 44/44. Chạy với Render có lúc trượt 1 test (mỗi lần một test khác) do phản hồi chậm.
-- Còn lại: push + deploy bản này, chạy `scripts.seed`.
+- Test extension với backend ở máy (16/12/2026): 44/44. Chạy với Render có lúc trượt 1 test (mỗi lần một test khác) do phản hồi chậm.
+- **Bảo vệ mật khẩu bị rối (sinh viên báo, 16/12/2026), đã sửa:** (1) dùng chung mật khẩu cho Facebook và Google thì trang Google thật cũng bị báo
+  "trang lạ" → nay không báo ở trang chính chủ / trang đã bảo vệ; (2) gõ dở rồi bấm "Hiện" thì nhớ luôn mật khẩu gõ dở, đè mất cái đúng, nên trang giả
+  không bị báo nữa → chỉ nhớ khi bấm nút đăng nhập, và giữ 2 mật khẩu gần nhất mỗi trang; (3) "trang của tôi" ở a.pages.dev tắt cảnh báo cho mọi
+  trang pages.dev → nay tính từng trang (`PLATFORMS` trong `pwguard-bg.ts`). Popup: danh sách từng trang có nút ✕ riêng.
+  **Sửa tiếp (18/12/2026):** bản "chỉ nhớ khi bấm nút đăng nhập" dò theo chữ trên nút (đăng nhập / login / next...) nên trang có nút
+  "Vào học ngay" (totoro-ieltsmaster.pages.dev) không bao giờ được nhớ, kẹt ở "chờ đăng nhập", gõ lại ở Kyna không báo. Nay làm ngược lại:
+  nút nào cũng tính, trừ nút có chữ hiện/ẩn/quên và nút chỉ có biểu tượng nằm cùng khung với ô mật khẩu (con mắt). Test e2e mật khẩu 8/8.
+  Bài học khi viết test: banner cảnh báo của PhishGuard che mép trên trang, nút đặt ở đó sẽ bị bấm trượt.
+  Lỗi thứ hai cùng ngày: bấm "Hiện" (con mắt) thì ô đổi sang `type=text`, PhishGuard không coi là ô mật khẩu nữa → không nhớ, không báo.
+  Nay nhớ các ô từng là `password` (MutationObserver theo dõi `type`) và nhận ô chữ có tên / id / placeholder chứa pass, pwd, mật khẩu.
+  Lỗi đỏ "Cannot read properties of undefined (reading 'sendMessage')" là mã cũ còn sót trong tab sau khi tải lại tiện ích: nay im lặng bỏ qua
+  (hàm `send`), nhưng vẫn phải tải lại tab thì PhishGuard mới chạy ở tab đó. Test e2e mật khẩu 9/9, cả bộ 48/49 (Gmail hết giờ chờ Render).
+  Demo không cần mật khẩu thật: bảo vệ saucedemo.com (standard_user / secret_sauce, công khai trên trang đó) rồi gõ `secret_sauce` ở trang khác.
+- `mo_trang_demo.bat`: mở trang có 9 mã QR (`extension/test/demo-qr.html`) qua http://localhost:5600, vì tiện ích không chạy trên file mở trực tiếp.
+- **Còn lại (19/12/2026):** (1) commit + push phần sửa bảo vệ mật khẩu ngày 18/12, `mo_trang_demo.bat` và file này (bản đã push mới nhất là `cbf049e`);
+  (2) kiểm tra Render đang chạy commit nào; (3) chạy `scripts.seed` nếu chưa chạy (chưa có ghi nhận đã chạy); (4) thử tra STK trên Render bằng trình duyệt;
+  (5) kiểm tra `PHISHGUARD_SAFE_BROWSING_KEY` trên Render.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.
