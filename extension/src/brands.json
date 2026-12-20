@@ -15,7 +15,8 @@
       "itunes.com",
       "mzstatic.com",
       "apple.com.cn",
-      "icloud-content.com"
+      "icloud-content.com",
+      "applebank.com"
     ],
     "icloud": [
       "icloud.com",
@@ -183,7 +184,8 @@
       "agribank.com.vn"
     ],
     "bidv": [
-      "bidv.com.vn"
+      "bidv.com.vn",
+      "bidv.vn"
     ],
     "mbbank": [
       "mbbank.com.vn"
@@ -371,5 +373,20 @@
     "casino.fr",
     "groupe-casino.fr"
   ],
-  "gamblingReason": "Trang cờ bạc / cá cược trực tuyến (bất hợp pháp tại Việt Nam, hay lừa nạp tiền)"
+  "gamblingReason": "Trang cờ bạc / cá cược trực tuyến (bất hợp pháp tại Việt Nam, hay lừa nạp tiền)",
+  "govNames": [
+    "dichvucong",
+    "bocongan",
+    "chinhphu",
+    "csgt",
+    "tongcucthue",
+    "baohiemxahoi",
+    "canhsatgiaothong"
+  ],
+  "govOfficial": [
+    "gov.vn",
+    "chinhphu.vn",
+    "baochinhphu.vn",
+    "csgt.vn"
+  ]
 }

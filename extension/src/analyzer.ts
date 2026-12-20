@@ -28,7 +28,7 @@ const SUSPICIOUS_TLDS = new Set([
 const LURE_WORDS = [
   "login", "signin", "verify", "secure", "security", "account", "update",
   "confirm", "recover", "unlock", "xacminh", "xacthuc", "dangnhap", "baomat",
-  "khoataikhoan",
+  "khoataikhoan", "nhanqua", "trungthuong", "hoantien",
 ];
 
 const LEET: Record<string, string> = { "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t" };
@@ -73,6 +73,13 @@ function brandInToken(token: string, brand: string): boolean {
 export function gamblingWords(text: string): string[] {
   const plain = text.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
   return brandData.gamblingWords.filter((w) => new RegExp(`\\b${w}\\b`).test(plain));
+}
+
+/** dichvucong.gov-vn.cc, bocongan-gov.com (giống fake_gov trong heuristics.py). */
+function fakeGov(host: string): boolean {
+  if (/(^|\.)gov(\.[a-z]{2})?$/.test(host) || isOfficial(host, brandData.govOfficial)) return false;
+  const parts = host.split(/[.-]/);
+  return parts.includes("gov") || parts.some((p) => brandData.govNames.some((n) => p.startsWith(n)));
 }
 
 const GAMBLING_HOST = new RegExp(brandData.gamblingHost);
@@ -172,6 +179,10 @@ export async function analyzeLocal(info: Pick<PageInfo, "url" | "hostname" | "pr
     } else if (lookalike) {
       score += 0.4;
       reasons.push(`Tên miền na ná thương hiệu '${lookalike}' (dùng ký tự gần giống để đánh lừa).`);
+    }
+    if (fakeGov(host)) {
+      score += 0.4;
+      reasons.push("Tên miền giả dạng cơ quan nhà nước (trang thật có đuôi .gov.vn).");
     }
     if (SUSPICIOUS_TLDS.has(host.split(".").pop() ?? "")) {
       score += 0.2;

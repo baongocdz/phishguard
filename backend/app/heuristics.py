@@ -35,7 +35,7 @@ BRANDS: dict[str, list[str]] = {
     "paypal": ["paypal.com", "paypal.me", "paypalobjects.com", "paypal-community.com"],
     # Apple gửi thư từ email.apple.com, id.apple.com, insideapple.apple.com (đều thuộc apple.com); apple.co là link rút gọn.
     "apple": ["apple.com", "icloud.com", "apple.co", "me.com", "itunes.com", "mzstatic.com", "apple.com.cn",
-              "icloud-content.com"],
+              "icloud-content.com", "applebank.com"],  # applebank.com: ngân hàng Mỹ, không liên quan Apple
     "icloud": ["icloud.com", "apple.com", "icloud-content.com"],
     # Cảnh báo bảo mật gửi từ accountprotection.microsoft.com; aka.ms là link rút gọn của Microsoft.
     "microsoft": ["microsoft.com", "microsoftonline.com", "live.com", "office.com", "office365.com", "outlook.com",
@@ -71,7 +71,7 @@ BRANDS: dict[str, list[str]] = {
     "techcombank": ["techcombank.com", "techcombank.com.vn"],
     "vietinbank": ["vietinbank.vn"],
     "agribank": ["agribank.com.vn"],
-    "bidv": ["bidv.com.vn"],
+    "bidv": ["bidv.com.vn", "bidv.vn"],
     "mbbank": ["mbbank.com.vn"],
     "tpbank": ["tpb.vn", "tpbank.vn"],
     "sacombank": ["sacombank.com", "sacombank.com.vn", "isacombank.com.vn"],
@@ -122,8 +122,21 @@ SUSPICIOUS_TLDS = {
 LURE_WORDS = [
     "login", "signin", "verify", "secure", "security", "account", "update",
     "confirm", "recover", "unlock", "xacminh", "xacthuc", "dangnhap", "baomat",
-    "khoataikhoan",
+    "khoataikhoan", "nhanqua", "trungthuong", "hoantien",
 ]
+
+# Tên cơ quan nhà nước: trang thật nằm dưới .gov.vn (hoặc các tên miền dưới đây).
+GOV_NAMES = ["dichvucong", "bocongan", "chinhphu", "csgt", "tongcucthue", "baohiemxahoi", "canhsatgiaothong"]
+GOV_OFFICIAL = ["gov.vn", "chinhphu.vn", "baochinhphu.vn", "csgt.vn"]
+_GOV_SUFFIX = re.compile(r"(^|\.)gov(\.[a-z]{2})?$")
+
+
+def fake_gov(host: str) -> bool:
+    """dichvucong.gov-vn.cc, bocongan-gov.com: mượn chữ "gov" / tên cơ quan nhưng không nằm dưới đuôi .gov thật."""
+    if _GOV_SUFFIX.search(host) or _is_official(host, GOV_OFFICIAL):
+        return False
+    parts = re.split(r"[.-]", host)
+    return "gov" in parts or any(p.startswith(n) for p in parts for n in GOV_NAMES)
 
 # Trang cờ bạc / cá cược trực tuyến (bất hợp pháp ở VN, hay lừa nạp tiền) — đích của quảng cáo trên
 # web phim lậu (vd "NET88 - Nhà cái uy tín, Thể thao, Casino, Nổ hũ, Tài xỉu"). So trên chữ đã bỏ dấu.
@@ -291,6 +304,8 @@ def run_heuristics(req: AnalyzeRequest) -> AnalyzeResponse:
             t.add(0.4, f"Tên miền chứa tên thương hiệu '{brand}' nhưng không phải tên miền chính thức.")
         elif lookalike := lookalike_brand(host, tokens):
             t.add(0.4, f"Tên miền na ná thương hiệu '{lookalike}' (dùng ký tự gần giống để đánh lừa).")
+        if fake_gov(host):
+            t.add(0.4, "Tên miền giả dạng cơ quan nhà nước (trang thật có đuôi .gov.vn).")
         if host.rsplit(".", 1)[-1] in SUSPICIOUS_TLDS:
             t.add(0.2, "Đuôi tên miền thường bị dùng cho trang lừa đảo.")
         if not is_trusted_host(host) and any(w in t for t in tokens for w in LURE_WORDS):

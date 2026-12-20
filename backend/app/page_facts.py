@@ -2,10 +2,9 @@
 
 Tất cả do code tra ra (danh sách thương hiệu, trang phổ biến, RDAP, ô mật khẩu extension đếm được), KHÔNG do AI viết:
 AI chỉ nhận các dòng này để khuyên nên làm gì. Không biết thì bỏ dòng đó, không đoán."""
-from urllib.parse import urlsplit
 
 from . import domain_age
-from .domains import is_ip, registrable_domain
+from .domains import is_ip, registrable_domain, urlsplit
 from .heuristics import BRANDS, USER_CONTENT, is_trusted_host
 from .popular import is_popular
 from .schemas import AnalyzeResponse, PageSignals

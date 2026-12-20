@@ -5,9 +5,11 @@ không đi tới IP nội bộ / localhost (chống SSRF), chỉ đọc header, 
 """
 import ipaddress
 import logging
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
+
+from .domains import urlsplit
 
 log = logging.getLogger("phishguard.shortlinks")
 
@@ -77,6 +79,6 @@ async def expand(url: str, stop_at_destination: bool = False) -> str | None:
                 if stop_at_destination and not (is_shortener(host) or is_tracker(host)):
                     return current if _safe_target(current) else None
             return current if _safe_target(current) else None
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:  # đích chuyển hướng có thể là địa chỉ hỏng
         log.warning("Không mở được link rút gọn %s: %s", url, e)
         return None

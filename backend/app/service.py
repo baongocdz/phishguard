@@ -3,14 +3,13 @@ import hashlib
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
 
 from . import gemini_client
 from .config import settings
-from .domains import cache_key, candidate_domains, is_lan_host, registrable_domain
+from .domains import cache_key, candidate_domains, is_lan_host, registrable_domain, urlsplit
 from .gemini_client import GeminiOutput
 from .email_rules import (DOMAIN_IN_TEXT, OLD_DOMAIN_DAYS, RESTRICTED_SUFFIX, _domain_of, can_be_established, domains_to_look_up, email_checks,
-                          established_domains, is_official_and_clean, run_email_rules, soften_wording_only)
+                          established_domains, is_official_and_clean, normalize_email, run_email_rules, soften_wording_only)
 from . import domain_age, ml, safebrowsing, shortlinks, text_ml, url_model
 from .heuristics import BRANDS, GAMBLING_REASON, USER_CONTENT, is_trusted_host, run_heuristics, verdict_of
 from .popular import is_popular
@@ -22,7 +21,7 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v18"
+CACHE_VERSION = "v19"
 
 
 OWN_HOSTS = {"phishguard-backend-g3w0.onrender.com"}  # chính trang PhishGuard
@@ -96,7 +95,7 @@ async def drop_ml_if_established(req: AnalyzeRequest, result: AnalyzeResponse) -
     base = registrable_domain(req.hostname)
     if not ml_points or result.verdict == "safe" or req.protocol != "https:" or not can_be_established(base) \
             or not SIMPLE_SUBDOMAIN.match(req.hostname.lower().rstrip(".").removesuffix(base)) \
-            or any("thương hiệu" in s.label for s in result.breakdown if s.layer == "rule"):
+            or any("thương hiệu" in s.label or "nhà nước" in s.label for s in result.breakdown if s.layer == "rule"):
         return result
     age = await _age(req.hostname)
     if age is None or age < OLD_DOMAIN_DAYS:
@@ -312,6 +311,7 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
         req = req.model_copy(update={"links": links})
 
     rules = run_email_rules(req)
+    raw, req = req, normalize_email(req)  # học máy, Gemini đọc bản đã gỡ ký tự ẩn; luật cần bản gốc để thấy chữ giả
     # Thư từ tên miền chính chủ, link sạch (thông báo bảo mật của Google, ngân hàng): tin luôn. Gemini đọc
     # "phát hiện đăng nhập lạ…" dễ đoán là đáng ngờ; giả mạo đúng tên miền thì chính Gmail chặn (DMARC).
     official = is_official_and_clean(rules)
@@ -324,7 +324,7 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
         wanted = [d for d in domains_to_look_up(req) if result.verdict != "safe" or d == sender_base]
         ages = dict(zip(wanted, await asyncio.gather(*(_age(d) for d in wanted))))
         trusted = established_domains(req, ages)
-        rules = run_email_rules(req, trusted)  # chấm lại khi đã biết tên miền nào có gốc gác
+        rules = run_email_rules(raw, trusted)  # chấm lại khi đã biết tên miền nào có gốc gác
         result = soften_wording_only(req, rules, apply_text_ml(req, rules), trusted)
     gemini_failed = False
     # Email do người dùng chủ động mở/dán nên hỏi Gemini khi luật chưa chắc chắn.

@@ -1,6 +1,15 @@
 import hashlib
 import ipaddress
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import SplitResult, urlunsplit
+from urllib.parse import urlsplit as _urlsplit
+
+
+def urlsplit(url: str) -> SplitResult:
+    """Như urllib, nhưng địa chỉ hỏng ("http://[::1") do trang / thư lạ gửi tới thì trả kết quả rỗng thay vì làm lỗi 500."""
+    try:
+        return _urlsplit(url)
+    except ValueError:
+        return SplitResult("", "", "", "", "")
 
 
 def is_ip(hostname: str) -> bool:

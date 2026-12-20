@@ -1,0 +1,579 @@
+{
+ "bo_dung_de_chinh": [
+  {
+   "nhan": "that",
+   "sender": "VPBank <noreply@vpbank.com.vn>",
+   "subject": "Thông báo thẻ",
+   "body": "Thẻ tín dụng của quý khách sắp hết hạn. Không cung cấp mã OTP, mật khẩu cho bất kỳ ai.",
+   "links": [
+    {
+     "text": "Xem",
+     "href": "https://www.vpbank.com.vn/the"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "ACB <info@acb.com.vn>",
+   "subject": "Cảnh báo lừa đảo",
+   "body": "ACB không yêu cầu cung cấp mật khẩu, OTP. Cảnh báo tài khoản bị khóa giả mạo.",
+   "links": [
+    {
+     "text": "acb.com.vn",
+     "href": "https://acb.com.vn/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Tiki <hello@tiki.vn>",
+   "subject": "Quà tặng 50K hết hạn hôm nay",
+   "body": "Nhận quà tặng, ưu đãi hết hạn trong 24 giờ.",
+   "links": [
+    {
+     "text": "Mua ngay",
+     "href": "https://tiki.vn/khuyen-mai"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "TopCV <no-reply@topcv.vn>",
+   "subject": "Đặt lại mật khẩu",
+   "body": "Bấm để đặt lại mật khẩu. Link hết hạn sau 60 phút.",
+   "links": [
+    {
+     "text": "Đặt lại",
+     "href": "https://www.topcv.vn/reset?t=1"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Phòng Đào tạo <daotao@tdmu.edu.vn>",
+   "subject": "Khẩn: đóng học phí",
+   "body": "Sinh viên chuyển khoản học phí trước khi hết hạn.",
+   "links": [
+    {
+     "text": "dkmh.tdmu.edu.vn",
+     "href": "https://dkmh.tdmu.edu.vn/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Cửa hàng ABC <cskh@shopabc.vn>",
+   "subject": "Xác nhận đơn hàng",
+   "body": "Cảm ơn bạn. Vui lòng chuyển khoản để xác nhận đơn.",
+   "links": [
+    {
+     "text": "Xem đơn",
+     "href": "https://shopabc.vn/don/1"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Cửa hàng ABC <cskh@shopabc.vn>",
+   "subject": "Đặt lại mật khẩu",
+   "body": "Link đặt lại mật khẩu hết hạn sau 30 phút.",
+   "links": [
+    {
+     "text": "Đặt lại",
+     "href": "https://shopabc.vn/reset"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Nguyễn Văn A <a.nguyen@gmail.com>",
+   "subject": "Bài tập nhóm",
+   "body": "Mình gửi link bài nha, mật khẩu file là 123.",
+   "links": [
+    {
+     "text": "link",
+     "href": "https://docs.google.com/document/d/1"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Viettel <no-reply@viettel.vn>",
+   "subject": "Cước tháng 12",
+   "body": "Cước sắp hết hạn thanh toán.",
+   "links": [
+    {
+     "text": "viettel.vn",
+     "href": "https://viettel.vn/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Shopee <no-reply@mail.shopee.vn>",
+   "subject": "Mã xác minh",
+   "body": "Mã OTP của bạn là 123456, hết hạn sau 5 phút.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "FPT Shop <cskh@fptshop.com.vn>",
+   "subject": "Tri ân khách hàng",
+   "body": "Quà tặng tri ân khách hàng.",
+   "links": [
+    {
+     "text": "fptshop.com.vn",
+     "href": "https://fptshop.com.vn/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Coursera <no-reply@m.mail.coursera.org>",
+   "subject": "Last chance",
+   "body": "Offer expires. Congratulations, claim your prize.",
+   "links": [
+    {
+     "text": "Go",
+     "href": "https://www.coursera.org/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Mai 8h họp lớp nha, nhớ mang laptop.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Viettel: Quy khach da nap thanh cong 50000d. Cam on quy khach.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Ma OTP cua quy khach la 123456. Khong chia se ma nay cho bat ky ai.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Mẹ chuyển khoản tiền ăn cho con rồi nha.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Vietcombank <cskh@vcb-online.info>",
+   "subject": "Tài khoản bị khóa",
+   "body": "Đăng nhập ngay để mở khóa, nhập mật khẩu và OTP.",
+   "links": [
+    {
+     "text": "Mở khóa",
+     "href": "https://vcb-online.info/"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Công an <congan@gmail.com>",
+   "subject": "Lệnh bắt",
+   "body": "Bạn liên quan vụ án rửa tiền, chuyển khoản ngay lập tức để phục vụ điều tra.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Thuế <thue@hoantien-gdt.com>",
+   "subject": "Hoàn thuế",
+   "body": "Quý khách được hoàn thuế, xác minh tài khoản, nhập số thẻ.",
+   "links": [
+    {
+     "text": "Nhận",
+     "href": "https://hoantien-gdt.com/"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "VNeID <a@capnhat-vneid.com>",
+   "subject": "Cập nhật",
+   "body": "Cập nhật định danh mức 2.",
+   "links": [
+    {
+     "text": "vneid.gov.vn",
+     "href": "https://capnhat-vneid.com/"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Chuc mung ban da trung thuong xe SH, nhan thuong tai http://trungthuong-sh.top",
+   "links": [
+    {
+     "text": "a",
+     "href": "http://trungthuong-sh.top"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Vietcombank: Tai khoan cua ban bi khoa. Vao https://vcb-mokhoa.com de xac minh mat khau OTP",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://vcb-mokhoa.com"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Tuyển cộng tác viên làm việc tại nhà, like video TikTok nhận 500k mỗi ngày, hoa hồng cao. Kết bạn Zalo 0901234567 để nhận việc.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Con ơi mẹ đang cấp cứu ở bệnh viện, chuyển khoản gấp 20 triệu vào STK 0123456789 cho bác sĩ.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Đây là công an phường, căn cước của bạn chưa đồng bộ, tải ứng dụng VNeID tại https://vneid-capnhat.cc",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://vneid-capnhat.cc"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Buu dien: buu pham cua ban khong giao duoc, dong phi tai https://vnpost-giaohang.com",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://vnpost-giaohang.com"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "EVN: Ban no tien dien, se cat dien trong 24 gio. Thanh toan tai https://evn-thanhtoan.cc",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://evn-thanhtoan.cc"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Đầu tư chứng khoán cam kết lãi 30%/tháng, vào nhóm Telegram để nhận lệnh, nạp tối thiểu 5 triệu.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Khoản vay 50 triệu đã được duyệt, đóng phí bảo hiểm 2 triệu để giải ngân.",
+   "links": []
+  }
+ ],
+ "bo_cham_truoc_khi_chinh": [
+  {
+   "nhan": "that",
+   "sender": "Lazada <noreply@lazada.vn>",
+   "subject": "Đơn hàng giao không thành công",
+   "body": "Đơn hàng của bạn giao không thành công, vui lòng liên hệ shipper.",
+   "links": [
+    {
+     "text": "lazada.vn",
+     "href": "https://www.lazada.vn/order"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "VNPOST <cskh@vnpost.vn>",
+   "subject": "Bưu gửi đang giao",
+   "body": "Bưu phẩm của bạn đang được giao. Thanh toán khi nhận.",
+   "links": [
+    {
+     "text": "Tra cứu",
+     "href": "https://vnpost.vn/tra-cuu"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "EVNHCMC <cskh@evnhcmc.vn>",
+   "subject": "Thông báo tiền điện",
+   "body": "Tiền điện tháng 12: 450.000đ. Thanh toán trước ngày 20.",
+   "links": [
+    {
+     "text": "Thanh toán",
+     "href": "https://cskh.evnhcmc.vn/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "ITviec <noreply@itviec.com>",
+   "subject": "Việc làm mới",
+   "body": "Tuyển dụng lập trình viên, lương cao, liên hệ nhận việc, làm tại nhà 1 ngày mỗi tuần.",
+   "links": [
+    {
+     "text": "Xem",
+     "href": "https://itviec.com/it-jobs"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Trần B <tranb@gmail.com>",
+   "subject": "Hẹn gặp",
+   "body": "Mai mình gặp ở thư viện lúc 9h nhé, mang theo tài liệu.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "Trần B <tranb@gmail.com>",
+   "subject": "Re: tiền trọ",
+   "body": "Bạn chuyển khoản tiền trọ tháng này cho mình nha, STK như cũ.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "VnExpress <newsletter@vnexpress.net>",
+   "subject": "Tin sáng",
+   "body": "Công an triệt phá đường dây lừa đảo yêu cầu nạn nhân chuyển khoản.",
+   "links": [
+    {
+     "text": "Đọc",
+     "href": "https://vnexpress.net/a"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Bệnh viện <noreply@vinmec.com>",
+   "subject": "Nhắc lịch khám",
+   "body": "Quý khách có lịch khám ngày mai. Viện phí thanh toán tại quầy.",
+   "links": [
+    {
+     "text": "Chi tiết",
+     "href": "https://www.vinmec.com/"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "LinkedIn <messages-noreply@linkedin.com>",
+   "subject": "New job alert",
+   "body": "5 new jobs for you. Apply now.",
+   "links": [
+    {
+     "text": "View",
+     "href": "https://www.linkedin.com/jobs"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "Zoom <no-reply@zoom.us>",
+   "subject": "Password reset",
+   "body": "Reset your password. Link expires in 30 minutes.",
+   "links": [
+    {
+     "text": "Reset",
+     "href": "https://zoom.us/reset"
+    }
+   ]
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Cong an TP canh bao: khong chuyen khoan cho nguoi la tu xung cong an. De cao canh giac.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Don hang SPX123 dang giao den ban, vui long chuan bi 250.000d.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Tối nay nhóm mình họp Zalo bàn đồ án nha mọi người, ai rảnh nhắn tin mình.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "Em ơi anh bị tai nạn nhẹ thôi, không sao đâu, tối anh về muộn.",
+   "links": []
+  },
+  {
+   "nhan": "that",
+   "sender": "",
+   "subject": "",
+   "body": "MoMo: Ban da nhan 200.000d tu NGUYEN VAN A. So du 350.000d.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Google Support <google.helpdesk@gmail.com>",
+   "subject": "Account",
+   "body": "Tài khoản của bạn vi phạm, trả lời thư này kèm mật khẩu.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Sếp Tuấn <giamdoc.tuan@gmail.com>",
+   "subject": "Gấp",
+   "body": "Mua giúp anh 5 thẻ cào 500k, chụp mã gửi anh ngay, anh đang họp.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Microsoft <security@outlook.com>",
+   "subject": "Unusual sign-in",
+   "body": "We detected unusual activity, reply with your password.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Netflix <billing@netflix-thanhtoan.info>",
+   "subject": "Thanh toán lỗi",
+   "body": "Cập nhật thẻ để tiếp tục xem.",
+   "links": [
+    {
+     "text": "netflix.com",
+     "href": "https://netflix-thanhtoan.info/"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "Tòa án <toaan@tand-vn.org>",
+   "subject": "Giấy triệu tập",
+   "body": "Bạn bị khởi kiện, nộp phạt qua tài khoản để hủy hồ sơ.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Ban co 1 goi hang bi giu tai hai quan, nop phi 45.000d tai https://haiquan-vn.top/p",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://haiquan-vn.top/p"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "SHOPEE tuyen CTV xu ly don hang tai nha thu nhap 300-700k/ngay, lien he zalo 0909xxxxxx",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Mẹ ơi con bị mất điện thoại, đây là số mới, mẹ chuyển tiền cho con gấp nhé.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Thue bao cua ban se bi khoa 2 chieu do chua chuan hoa thong tin, goi 0899xxxxxx de xac minh.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Nhận nuôi lợi nhuận coin 15% mỗi tuần, bao lãi, inbox telegram @abc.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "BIDV: Diem thuong cua ban sap het han, doi qua tai https://bidv-doidiem.vip",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://bidv-doidiem.vip"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Chúc mừng! Số điện thoại của bạn được chọn nhận tri ân khách hàng, nhắn tin địa chỉ và số thẻ để nhận quà.",
+   "links": []
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Ban co lenh phat nguoi chua nop, tra cuu tai https://csgt-phatnguoi.cc",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://csgt-phatnguoi.cc"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Mình thấy ảnh nóng của bạn trong link này, xem đi trước khi bị xóa https://anh-hot.xyz",
+   "links": [
+    {
+     "text": "a",
+     "href": "https://anh-hot.xyz"
+    }
+   ]
+  },
+  {
+   "nhan": "lua_dao",
+   "sender": "",
+   "subject": "",
+   "body": "Tôi đã hack máy tính của bạn và quay video, chuyển 0.05 bitcoin trong 48 giờ nếu không tôi phát tán.",
+   "links": []
+  }
+ ]
+}

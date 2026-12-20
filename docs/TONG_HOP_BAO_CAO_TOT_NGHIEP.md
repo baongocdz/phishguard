@@ -278,6 +278,8 @@ Thời gian: 0,033 ms mỗi tên miền so với trung bình 2.644 ms mỗi lầ
 
 ### 6.6. Rà soát báo nhầm
 
+- **Lần 3 (20/12/2026):** xem `BAO_CAO_CAI_TIEN_PHAT_HIEN.md` (số đo mới nhất, thay cho các số liệu cũ về báo nhầm dưới đây).
+
 - **Lần 1 (bộ mẫu tự dựng theo cách các hãng gửi thư):** trước khi sửa 12/22 email và 14/23 tên miền hợp lệ bị báo nhầm; sau khi sửa không còn ca nào, vẫn bắt đủ 13/13 email và 10/10 tên miền lừa đảo. Bộ mẫu nay có 87 ca, chạy như test tự động. Đây là bộ **chống tái phát lỗi**, không phải bộ đánh giá độc lập.
 - **Lần 2 (261 trang thật hay dùng, với mô hình cũ):** báo nhầm giảm từ 32 xuống 4. Nguyên nhân chính là dữ liệu lệch: chỉ 3,9% tên miền hợp lệ trong PhiUSIIL có subdomain, trong khi lừa đảo là 55%.
 
@@ -420,7 +422,7 @@ Kết luận trung thực: bộ lọc chặn được loại nguy hiểm nhất 
 
 | Lớp | Nội dung | Số kịch bản |
 |---|---|---|
-| Đơn vị backend (pytest) | Luật, học máy, email, cache, quản trị, tra số tài khoản, trợ lý chat, cổng gác, 87 ca báo nhầm | **290, đạt hết** (chạy 20/12/2026) |
+| Đơn vị backend (pytest) | Luật, học máy, email, cache, quản trị, tra số tài khoản, trợ lý chat, cổng gác, 87 ca báo nhầm | **409, đạt hết** (20/12/2026) (chạy 20/12/2026) |
 | Tiện ích trong Chrome thật (Puppeteer) | Banner, tooltip, quét QR, Gmail giả lập, mật khẩu, quảng cáo, trang cờ bạc, phân tích độ an toàn, hỏi AI về trang | 51; lần chạy 20/12/2026 đạt 50/51. Ca trượt là một test Gmail hết giờ chờ, lúc đạt lúc không, có từ trước |
 | Trang web + dashboard | 4 tab, camera giả phát video QR, PWA, quản trị, giao diện điện thoại | 19 |
 | Server thật (smoke test) | Gọi đủ chức năng trên Render | 15–16 |

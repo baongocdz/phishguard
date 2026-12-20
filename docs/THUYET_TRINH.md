@@ -250,7 +250,7 @@ Vì là công cụ bảo mật, bản thân PhishGuard cũng phải an toàn:
 ## 9. Kiểm thử (khoảng 30 giây)
 
 Hệ thống được kiểm thử ở **bốn lớp**:
-- **290 bài test** cho máy chủ, trong đó **87 ca mẫu** email/trang hợp lệ và lừa đảo để đo báo nhầm.
+- **409 bài test** (20/12/2026) cho máy chủ, trong đó **87 ca mẫu** email/trang hợp lệ và lừa đảo để đo báo nhầm.
 - **51 kịch bản** chạy extension trong Chrome thật một cách tự động.
 - **19 kịch bản** cho trang web và trang quản trị, gồm cả tải ảnh QR thật, **giả lập camera phát video có mã QR**,
   và kiểm tra giao diện trên điện thoại.

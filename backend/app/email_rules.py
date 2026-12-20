@@ -1,15 +1,15 @@
 """Luật phát hiện email lừa đảo. Chạy trước Gemini, giống run_heuristics cho trang web."""
 import re
 import unicodedata
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote
 
-from .domains import registrable_domain
+from .domains import registrable_domain, urlsplit
 from .heuristics import (BRANDS, USER_CONTENT, Tally, _is_official, _tokens, brand_in_token, is_trusted_host,
                          run_heuristics, verdict_of)
 from .shortlinks import is_shortener, is_tracker
 from .threatfeeds import USER_CONTENT as FEED_USER_CONTENT
 from .popular import is_popular
-from .schemas import AnalyzeRequest, AnalyzeResponse, Check, EmailRequest, Signal
+from .schemas import AnalyzeRequest, AnalyzeResponse, Check, EmailLink, EmailRequest, Signal
 
 EMAIL_RE = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 DOMAIN_IN_TEXT = re.compile(r"\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b")
@@ -68,10 +68,43 @@ _SCRIPTS = [(name, need_link, [re.compile(g) for g in groups]) for name, need_li
 ADVICE_RE = re.compile(r"khong bao gio yeu cau|khong yeu cau|khong chuyen khoan|de cao canh giac|tranh bi lua|canh bao lua dao|thu doan lua dao")
 
 
+# Chữ Cyrillic / Hy Lạp trông y hệt chữ Latinh.
+CONFUSABLES = str.maketrans("аеорсухіјѕԁһкмтвнАЕОРСУХІЈЅКМТВНΑΒΕΖΗΙΚΜΝΟΡΤΥΧοαν", "aeopcyxijsdhkmtbhAEOPCYXIJSKMTBHABEZHIKMNOPTYXoav")
+_MIXED_RE = re.compile(r"\w*(?:[A-Za-z][Ͱ-ϿЀ-ӿԀ-ԯ]|[Ͱ-ϿЀ-ӿԀ-ԯ][A-Za-z])\w*")
+_SPACED_RE = re.compile(r"(?<![\w.])(?:[^\W\d_][.*_-])+[^\W\d_](?![\w])")
+_JOINED_RE = re.compile(r"(?<=[^\W\d_])[-_](?=[^\W\d_])")
+BODY_URL_RE = re.compile(
+    r"(?:https?://[^\s\"'<>]+)|(?<![\w@./-])(?:[a-z0-9-]+\.)+(?:com|net|org|info|vn|top|xyz|cc|vip|shop|online|site|club|click|"
+    r"icu|life|live|me|io|app|co|asia|biz|store|fun|pro|link|work)(?![\w@-])(?:/[^\s\"'<>]*)?", re.I)
+
+
+def mixed_script_words(text: str) -> str:
+    """Từ trộn chữ Latinh với Cyrillic / Hy Lạp (pаsswоrd): người viết bình thường không gõ ra được."""
+    text = unicodedata.normalize("NFKC", text)
+    return ", ".join(f"“{w}”" for w in list(dict.fromkeys(_MIXED_RE.findall(text)))[:3])
+
+
+def _plain_text(text: str) -> str:
+    """Gỡ các cách che chữ: ký tự ẩn, chữ kiểu (𝐚), chữ giống Latinh, k.h.ó.a."""
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    text = re.sub(r"\S+", lambda m: m.group().translate(CONFUSABLES) if _MIXED_RE.search(m.group()) else m.group(), text)
+    return _SPACED_RE.sub(lambda m: re.sub(r"[.*_-]", "", m.group()), text)
+
+
+def normalize_email(req: EmailRequest) -> EmailRequest:
+    body = _plain_text(req.body)
+    links = req.links
+    if not links:  # tin nhắn dán vào: link nằm ngay trong chữ
+        urls = dict.fromkeys(u.rstrip(".,;:!?)") for u in BODY_URL_RE.findall(body))
+        links = [EmailLink(text="", href=u if "://" in u else f"https://{u}") for u in list(urls)[:20] if len(u) < 2000]
+    return req.model_copy(update={"sender": _plain_text(req.sender), "subject": _plain_text(req.subject),
+                                  "body": body, "links": links})
+
+
 def scam_script(text: str, strange_link: bool) -> str | None:
     """Tên kịch bản lừa đảo mà nội dung giống, hoặc None. strange_link: có link tới nơi không rõ gốc gác."""
     plain = re.sub(r"\s+", " ", _strip_accents(text))
-    if ADVICE_RE.search(plain) and not strange_link:
+    if ADVICE_RE.search(plain) and not strange_link and not re.search(r"\bstk\b|so tai khoan:? ?\d", plain):
         return None
     return next((name for name, need_link, groups in _SCRIPTS
                  if (strange_link or not need_link) and all(g.search(plain) for g in groups)), None)
@@ -100,7 +133,10 @@ def _found(pattern: re.Pattern, text: str, limit: int = 3) -> str:
 
 
 def _domain_of(address: str) -> str:
-    m = EMAIL_RE.search(address.lower())
+    """Tên miền của địa chỉ THẬT: phần trong <...> cuối cùng. Tên hiển thị do người gửi tự đặt, có thể ghi hẳn
+    "no-reply@vietcombank.com.vn" để đánh lừa."""
+    real = re.findall(r"<([^<>]*)>", address)
+    m = EMAIL_RE.search((real[-1] if real else address).lower())
     return m.group(1) if m else ""
 
 
@@ -158,7 +194,14 @@ def _real_target(href: str) -> str:
 def run_email_rules(req: EmailRequest, trusted: frozenset[str] = frozenset()) -> AnalyzeResponse:
     """`trusted`: tên miền gốc đã xác minh là lâu năm / phổ biến (established_domains), để bớt báo nhầm bản tin thật
     dùng tên miền "anh em" hoặc tên miền đếm lượt bấm riêng."""
+    if mixed := mixed_script_words(f"{req.sender}\n{req.subject}\n{req.body}"):
+        disguised = f"Dùng chữ cái lạ trông giống chữ thường để che giấu: {mixed}."
+    else:
+        disguised = ""
+    req = normalize_email(req)
     t = Tally()
+    if disguised:
+        t.add(0.3, disguised)
     sender_domain = _domain_of(req.sender)
     display_name = req.sender.split("<")[0]
 
@@ -169,6 +212,11 @@ def run_email_rules(req: EmailRequest, trusted: frozenset[str] = frozenset()) ->
                 and (is_free_mail(sender_domain) or not _is_official(sender_domain, official)):
             t.add(0.4, f"Người gửi xưng là '{brand}' nhưng gửi từ tên miền {sender_domain}.")
             break
+
+    fake = DOMAIN_IN_TEXT.search(display_name.lower()) if "<" in req.sender else None
+    if fake and sender_domain and _base(fake.group(1)) != _base(sender_domain) and not t.score \
+            and ("@" in display_name or _names_brand(fake.group(1))):
+        t.add(0.4, f"Tên người gửi ghi '{fake.group(1)}' nhưng địa chỉ thật là {sender_domain}.")
 
     # 2. Reply-To khác người gửi: trả lời sẽ đi tới kẻ gian.
     reply_domain = _domain_of(req.reply_to)
@@ -219,7 +267,7 @@ def run_email_rules(req: EmailRequest, trusted: frozenset[str] = frozenset()) ->
         t.add(0.0, f"{OFFICIAL_SENDER_NOTE} ({sender_domain}), người gửi và link không có dấu hiệu giả mạo.")
         return AnalyzeResponse(verdict="safe", score=0.0, reasons=t.reasons, source="email",
                                breakdown=t.signals)
-    text = f"{req.subject}\n{req.body}"
+    text = _JOINED_RE.sub(" ", f"{req.subject}\n{req.body}")
     # Tin khuyến cáo ("Công an cảnh báo: không chuyển khoản cho...") không phải hối thúc, miễn là không kèm link.
     advice = not req.links and ADVICE_RE.search(_strip_accents(text))
     if not advice and (words := _found(URGENCY_RE, SHORT_EXPIRY_RE.sub(" ", unicodedata.normalize("NFC", text)))):
