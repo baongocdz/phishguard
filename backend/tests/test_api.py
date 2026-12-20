@@ -789,3 +789,51 @@ def test_account_request_is_validated():
     assert c.post("/check-account", json=_acc(bank="97043")).status_code == 422
     assert c.post("/check-account", json=_acc(account="0123-456")).status_code == 422
     assert c.post("/report-account", json=_acc(account="1" * 25)).status_code == 422
+
+
+# ---------------- Email: giải thích rõ + thư mã đăng nhập thật bị báo nhầm (Albion Online, 20/12/2026) ----------------
+LOGIN_CODE = {
+    "sender": "Albion Online <accounts@albiononline.com>", "subject": "Access from new device",
+    "body": "Hello, Are you logging into Albion Online using a new device or from another location? Please use the "
+            "following code to complete the process: VX9CFKA. If you haven't recently tried to log into Albion Online "
+            "from the IPhonePlayer device, please change your password immediately. The code will expire soon.",
+    "links": [{"text": "Change password", "href": "https://albiononline.com/account"}],
+}
+
+
+def _with_age(monkeypatch, days):
+    from app import domain_age, text_ml as tm
+
+    async def age(host):
+        return days
+    monkeypatch.setattr(domain_age, "age_days", age)
+    monkeypatch.setattr(tm, "predict", lambda text: 0.94)
+
+
+@pytest.mark.parametrize("days,verdict", [(4000, "safe"), (None, "suspicious"), (10, "suspicious")])
+def test_login_code_email_not_called_phishing(monkeypatch, days, verdict):
+    _with_age(monkeypatch, days)
+    c, _ = make_client()
+    r = c.post("/analyze-email", json=LOGIN_CODE).json()
+    assert r["verdict"] == verdict, r
+    assert round(sum(s["points"] for s in r["breakdown"]), 2) == r["score"]
+    assert any("“password”" in x for x in r["reasons"])
+    assert any("albiononline.com" in x["text"] for x in r["checks"])
+    assert c.post("/analyze-email", json=LOGIN_CODE).json()["checks"] == r["checks"]  # lấy từ cache vẫn đủ
+
+
+@pytest.mark.parametrize("change", [
+    {"links": [{"text": "Change password", "href": "https://albion-login.example.net/x"}]},
+    {"links": []},
+    {"sender": "Albion Online <albion.support@yahoo.com>"},
+])
+def test_wording_is_not_softened_without_matching_links(monkeypatch, change):
+    _with_age(monkeypatch, 4000)
+    c, _ = make_client()
+    assert c.post("/analyze-email", json=LOGIN_CODE | change).json()["verdict"] == "phishing"
+
+
+def test_email_reasons_quote_original_words():
+    r = run_email_rules(EmailRequest(body="Tài khoản sẽ bị tạm khóa, nhập mật khẩu. This site is blocked."))
+    assert any("“tạm khóa”" in x for x in r.reasons) and any("“mật khẩu”" in x for x in r.reasons)
+    assert not any("locked" in x for x in r.reasons)

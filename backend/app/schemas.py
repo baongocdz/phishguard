@@ -41,6 +41,15 @@ class AnalyzeResponse(BaseModel):
     source: Literal["blacklist", "whitelist", "cache", "safebrowsing", "heuristic", "gemini", "email"]
     # Từng lớp góp bao nhiêu điểm (danh sách, luật, học máy, AI...).
     breakdown: list[Signal] = Field(default_factory=list)
+    # Chỉ có với email: những gì đã kiểm tra (người gửi, tuổi tên miền, link đi đâu), kể cả mục không có vấn đề.
+    checks: list["Check"] = Field(default_factory=list)
+
+
+class Check(BaseModel):
+    """Một mục đã kiểm tra, để người dùng tự đối chiếu. Không cộng điểm."""
+
+    status: Literal["ok", "warn", "info"]
+    text: str
 
 
 class EmailLink(BaseModel):

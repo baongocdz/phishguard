@@ -56,6 +56,12 @@ li + li { margin-top: 2px; }
 .bd-row { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 6px;
           padding: 1px 7px; font-size: 12px; cursor: help; }
 .bd-tag { color: var(--muted); }
+.checks { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; font-size: 13px; }
+.checks ul { list-style: none; padding: 0; margin: 4px 0 0; }
+.checks li { position: relative; padding-left: 18px; }
+.checks li::before { content: "•"; position: absolute; left: 3px; color: var(--muted); }
+.checks li.ok::before { content: "✓"; color: var(--safe); }
+.checks li.warn::before { content: "⚠"; left: 0; color: var(--suspicious); }
 .ad-info { font-size: 12px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 8px 0 0; }
 
 /* ---------- Nút ---------- */

@@ -409,6 +409,32 @@ await test("Gmail: email giả ngân hàng → thanh đỏ dưới tiêu đề, 
   return `${stored.result.verdict} ${stored.result.score}; ${box.text.slice(0, 50)}`;
 });
 
+// Cần backend có bản này (Render đã deploy, hoặc E2E_API trỏ tới backend ở máy).
+await test("Gmail: thư mã đăng nhập thật (Albion) → không kết luận lừa đảo, có mục đã kiểm tra", async () => {
+  const { box, stored } = await openFakeGmail("ALBIONALBION0001", fakeGmail("Access from new device", "Albion Online",
+    "accounts@albiononline.com", "Are you logging into Albion Online using a new device or from another location? Please "
+    + "use the following code to complete the process: VX9CFKA. If you haven't recently tried to log into Albion Online "
+    + "from the IPhonePlayer device, please change your password immediately.", "Change password", "https://albiononline.com/account"));
+  if (/phishing/.test(box.cls)) throw new Error(box.text);
+  if (!/albiononline\.com/.test(box.text) || !stored?.result.checks?.length) throw new Error(`thiếu mục đã kiểm tra: ${box.text}`);
+  return `${stored.result.verdict} ${stored.result.score}`;
+});
+
+await test("Gmail: máy chủ bị chặn (429) → chấm link tại máy, link giả ngân hàng vẫn báo đỏ", async () => {
+  await worker.evaluate(() => {
+    self.realFetch = self.fetch;
+    self.fetch = async () => new Response("Just a moment...", { status: 429 });
+  });
+  try {
+    const { box, stored } = await openFakeGmail("OFFLINEOFFLINE01", fakeGmail("test dangerous mail", "Ngọc Bảo",
+      "ban@gmail.com", "Xem:", "https://secure-vietcombank-xacminh.top/login", "https://secure-vietcombank-xacminh.top/login"));
+    if (!/phishing/.test(box.cls) || stored?.result.source !== "local") throw new Error(`${box.cls} ${box.text}`);
+    return box.text.slice(0, 60);
+  } finally {
+    await worker.evaluate(() => { self.fetch = self.realFetch; });
+  }
+});
+
 await test("Gmail: thư bảo mật thật của Google → thanh xanh 'đã kiểm tra'", async () => {
   const { box, stored } = await openFakeGmail("FAKEGOOG1", fakeGmail(...REAL_GOOGLE));
   if (!box.cls.includes("safe")) throw new Error(`thanh sai: ${box.cls} ${box.text.slice(0, 80)}`);

@@ -30,6 +30,7 @@ export interface AnalysisResult {
   source: string;
   url?: string; // trang được chấm (extension tự gắn để popup so với tab hiện tại)
   breakdown?: { layer: string; label: string; points: number }[]; // mỗi lớp góp bao nhiêu điểm
+  checks?: { status: "ok" | "warn" | "info"; text: string }[]; // chỉ có với email: những gì đã kiểm tra
 }
 
 /** Câu trả lời của trợ lý AI (POST /chat). */

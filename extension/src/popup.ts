@@ -42,13 +42,25 @@ function renderBreakdown(result: AnalysisResult): void {
       tag.className = `bd-tag ${s.layer}`;
       tag.textContent = LAYER[s.layer] ?? s.layer;
       const pts = document.createElement("b");
-      pts.textContent = s.points > 0 ? `+${s.points}` : "0";
+      pts.textContent = s.points > 0 ? `+${s.points}` : String(s.points);
       row.append(tag, pts);
       row.title = s.label;
       return row;
     }),
   );
   box.classList.remove("hidden");
+}
+
+/** Email: những gì đã kiểm tra, kể cả mục không có vấn đề. */
+function renderChecks(result: AnalysisResult): void {
+  if (!result.checks?.length) return;
+  $("checks").querySelector("ul")!.replaceChildren(...result.checks.map((c) => {
+    const li = document.createElement("li");
+    li.className = c.status;
+    li.textContent = c.text;
+    return li;
+  }));
+  $("checks").classList.remove("hidden");
 }
 
 function showVerdict(result: AnalysisResult): void {
@@ -60,6 +72,7 @@ function showVerdict(result: AnalysisResult): void {
   (meter.firstElementChild as HTMLElement).style.left = `${Math.min(98, Math.max(2, result.score * 100))}%`;
   renderReasons($("reasons"), result.reasons);
   renderBreakdown(result);
+  renderChecks(result);
   $("source").textContent = `Nguồn kết quả: ${SOURCE[result.source] ?? result.source}`;
 }
 
@@ -93,7 +106,10 @@ async function showEmailResult(tab: chrome.tabs.Tab): Promise<void> {
   if (!stored) {
     $("url").textContent = "Gmail";
     $("verdict").className = "chip none";
-    $("verdict").textContent = "Mở một email để PhishGuard kiểm tra";
+    // Mã thư của Gmail dài 16 ký tự trở lên; #inbox, #search/abc thì không phải đang mở thư.
+    const open = /[/][A-Za-z0-9]{16,}$/.test(tab.url?.split("#")[1] ?? "");
+    $("verdict").textContent = open ? "Chưa có kết quả cho email này" : "Mở một email để PhishGuard kiểm tra";
+    if (open) $("source").textContent = "Đang kiểm tra hoặc máy chủ chưa trả lời. Xem thanh PhishGuard dưới tiêu đề thư, rồi mở lại cửa sổ này.";
     return;
   }
   // Gmail: #inbox/<mã thư>, #search/abc/<mã thư>... So theo mã thư; khác thư thì vẫn hiện kết quả

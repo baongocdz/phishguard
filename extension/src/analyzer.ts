@@ -224,12 +224,31 @@ async function postJson<T>(path: string, body: unknown, timeoutMs = API_TIMEOUT_
   return (await res.json()) as T;
 }
 
-/** Phân tích email/tin nhắn. Không có bộ luật email cục bộ nên lỗi thì trả null. */
+/** Không gọi được máy chủ: chấm các link trong thư bằng bộ luật trên máy, lấy link xấu nhất. Không link nào đáng
+ *  ngờ thì trả null (thử lại sau) chứ không báo an toàn, vì chưa đọc được nội dung thư. */
+export async function analyzeEmailLocal(email: EmailInfo): Promise<AnalysisResult | null> {
+  let worst: { host: string; r: AnalysisResult } | null = null;
+  for (const { href } of email.links) {
+    let u: URL;
+    try { u = new URL(href); } catch { continue; }
+    if (isTrustedHost(u.hostname)) continue; // accounts.google.com/...?Email=a@b: luật trang web sẽ báo nhầm
+    const r = await analyzeLocal({ url: u.href, hostname: u.hostname, protocol: u.protocol, hasPasswordField: false });
+    if (r.verdict !== "safe" && (!worst || r.score > worst.r.score)) worst = { host: u.hostname, r };
+  }
+  if (!worst) return null;
+  return {
+    ...worst.r,
+    reasons: [`Thư chứa link đáng ngờ: ${worst.host}.`, ...worst.r.reasons],
+    checks: [{ status: "info", text: "Không kết nối được máy chủ: mới kiểm tra link, chưa đọc nội dung thư." }],
+  };
+}
+
+/** Phân tích email/tin nhắn. Máy chủ lỗi thì chấm link tại máy; null: chưa kết luận được. */
 export async function analyzeEmail(email: EmailInfo): Promise<AnalysisResult | null> {
   try {
     return await postJson<AnalysisResult>("/analyze-email", email, EMAIL_TIMEOUT_MS);
   } catch {
-    return null;
+    return analyzeEmailLocal(email);
   }
 }
 

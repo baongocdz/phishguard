@@ -59,6 +59,9 @@ function bannerShell(anchor: HTMLElement, cls: string): HTMLDivElement {
     .safe, .loading { padding: 6px 12px; font-size: 13px; color: #1e4620; background: #e7f6ee; border: 1px solid #b7dfc5; }
     .loading { color: #5d6b82; background: #f5f7fb; border-color: #e2e7f0; }
     ul { margin: 6px 0 0 18px; padding: 0; }
+    .tip { margin-top: 6px; }
+    details { margin-top: 6px; } summary { cursor: pointer; }
+    .checks { list-style: none; margin-left: 0; }
   `;
   const box = document.createElement("div");
   box.className = `box ${cls}`;
@@ -80,10 +83,36 @@ function showLoading(anchor: HTMLElement): void {
   bannerShell(anchor, "loading").textContent = "🛡️ PhishGuard đang kiểm tra email này…";
 }
 
+const MARK = { ok: "✓", warn: "⚠", info: "•" } as const;
+const TIP = {
+  phishing: "Không bấm link, không nhập mật khẩu/OTP, không chuyển tiền theo yêu cầu trong email.",
+  suspicious: "Nếu bạn không chờ thư này thì đừng bấm link: hãy tự mở trang chính thức để kiểm tra. "
+    + "Không đưa mã trong thư cho bất kỳ ai.",
+} as const;
+
+/** Phần bấm để mở: đã kiểm tra những gì (người gửi, tuổi tên miền, link đi đâu). */
+function checksBox(r: AnalysisResult): HTMLElement | null {
+  if (!r.checks?.length) return null;
+  const box = document.createElement("details");
+  const head = document.createElement("summary");
+  head.textContent = "Xem những gì đã kiểm tra";
+  const list = document.createElement("ul");
+  list.className = "checks";
+  for (const c of r.checks) {
+    const li = document.createElement("li");
+    li.textContent = `${MARK[c.status] ?? "•"} ${c.text}`;
+    list.append(li);
+  }
+  box.append(head, list);
+  return box;
+}
+
 function showBanner(anchor: HTMLElement, r: AnalysisResult): void {
   if (r.verdict === "safe") {
-    bannerShell(anchor, "safe").textContent =
-      "✓ PhishGuard đã kiểm tra: chưa thấy dấu hiệu lừa đảo trong email này. (Bấm icon PhishGuard để xem chi tiết)";
+    const box = bannerShell(anchor, "safe");
+    box.append("✓ PhishGuard đã kiểm tra: chưa thấy dấu hiệu lừa đảo trong email này.");
+    const checks = checksBox(r);
+    if (checks) box.append(checks);
     return;
   }
   const box = bannerShell(anchor, r.verdict);
@@ -98,9 +127,11 @@ function showBanner(anchor: HTMLElement, r: AnalysisResult): void {
     list.append(li);
   }
   const tip = document.createElement("div");
-  tip.textContent = "Không bấm link, không nhập mật khẩu/OTP, không chuyển tiền theo yêu cầu trong email.";
-  tip.style.marginTop = "6px";
+  tip.textContent = TIP[r.verdict];
+  tip.className = "tip";
   box.append(title, list, tip);
+  const checks = checksBox(r);
+  if (checks) box.append(checks);
 }
 
 async function check(): Promise<void> {

@@ -7,7 +7,8 @@ from .domains import registrable_domain
 from .heuristics import (BRANDS, USER_CONTENT, Tally, _is_official, _tokens, brand_in_token, is_trusted_host,
                          run_heuristics, verdict_of)
 from .shortlinks import is_tracker
-from .schemas import AnalyzeRequest, AnalyzeResponse, EmailRequest
+from .popular import is_popular
+from .schemas import AnalyzeRequest, AnalyzeResponse, Check, EmailRequest, Signal
 
 EMAIL_RE = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 DOMAIN_IN_TEXT = re.compile(r"\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b")
@@ -32,6 +33,23 @@ PRIZE = ["trung thuong", "qua tang", "nhan thuong", "tri an khach hang", "you ha
 def _strip_accents(text: str) -> str:
     text = unicodedata.normalize("NFD", text.lower()).replace("đ", "d")
     return "".join(c for c in text if unicodedata.category(c) != "Mn")
+
+
+def _word_re(words: list[str]) -> re.Pattern:
+    # Đầu từ phải khớp ("locked" không dính "blocked"), đuôi thì thoáng ("expire" khớp "expires").
+    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, words)) + r")\w*")
+
+
+URGENCY_RE, SENSITIVE_RE, PRIZE_RE = _word_re(URGENCY), _word_re(SENSITIVE), _word_re(PRIZE)
+
+
+def _found(pattern: re.Pattern, text: str, limit: int = 3) -> str:
+    """Các từ khớp, trích nguyên văn (còn dấu) để người dùng tìm được trong thư. Rỗng nếu không có."""
+    original = unicodedata.normalize("NFC", text)
+    # Bỏ dấu từng ký tự, giữ nguyên độ dài để vị trí khớp dùng được trên bản gốc.
+    plain = "".join((_strip_accents(c) or " ")[0] for c in original)
+    words = dict.fromkeys(original[m.start():m.end()].lower() for m in pattern.finditer(plain))
+    return ", ".join(f"“{w}”" for w in list(words)[:limit])
 
 
 def _domain_of(address: str) -> str:
@@ -142,15 +160,107 @@ def run_email_rules(req: EmailRequest) -> AnalyzeResponse:
         t.add(0.0, f"{OFFICIAL_SENDER_NOTE} ({sender_domain}), người gửi và link không có dấu hiệu giả mạo.")
         return AnalyzeResponse(verdict="safe", score=0.0, reasons=t.reasons, source="email",
                                breakdown=t.signals)
-    text = _strip_accents(f"{req.subject}\n{req.body}")
-    if any(w in text for w in URGENCY):
-        t.add(0.15, "Nội dung hối thúc hoặc đe dọa (khóa tài khoản, hết hạn...).")
-    if any(w in text for w in SENSITIVE):
-        t.add(0.15, "Email đề cập mật khẩu, OTP, thẻ hoặc chuyển tiền.")
-    if any(w in text for w in PRIZE):
-        t.add(0.15, "Email hứa hẹn quà tặng hoặc trúng thưởng.")
+    text = f"{req.subject}\n{req.body}"
+    if words := _found(URGENCY_RE, text):
+        t.add(0.15, f"Có lời lẽ hối thúc hoặc đe dọa: {words}.")
+    if words := _found(SENSITIVE_RE, text):
+        t.add(0.15, f"Nhắc tới mật khẩu, OTP, thẻ hoặc chuyển tiền: {words}.")
+    if words := _found(PRIZE_RE, text):
+        t.add(0.15, f"Hứa hẹn quà tặng hoặc trúng thưởng: {words}.")
 
     score = t.score
     verdict = verdict_of(score)
     return AnalyzeResponse(verdict=verdict, score=score, reasons=t.reasons, source="email",
                            breakdown=t.signals)
+
+
+# ---------- Đối chiếu người gửi với link, và danh sách "đã kiểm tra" ----------
+FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.com.vn", "outlook.com", "hotmail.com", "live.com",
+             "icloud.com", "proton.me", "protonmail.com", "aol.com", "gmx.com", "mail.com", "mail.ru", "yandex.com",
+             "zoho.com"}
+OLD_DOMAIN_DAYS = 365
+
+
+def is_free_mail(domain: str) -> bool:
+    return _base(domain) in FREE_MAIL
+
+
+def _targets(req: EmailRequest) -> list[str]:
+    """Tên miền thật của các link, theo thứ tự xuất hiện, không trùng."""
+    hosts = (_host(_real_target(link.href)) for link in req.links)
+    return list(dict.fromkeys(h for h in hosts if h))
+
+
+def own_links_only(req: EmailRequest) -> bool:
+    """Có ít nhất một link về chính tên miền người gửi, các link còn lại chỉ tới trang chính chủ / link theo dõi.
+    Giả địa chỉ người gửi thì link phải trỏ đi nơi khác mới lừa được, nên khớp là dấu hiệu tốt."""
+    domain = _domain_of(req.sender)
+    if not domain or is_free_mail(domain) or _is_official(domain, USER_CONTENT):
+        return False
+    hosts = _targets(req)
+    own = [h for h in hosts if _base(h) == _base(domain)]
+    return bool(own) and all(h in own or _official_host(h) or is_tracker(h) for h in hosts)
+
+
+def soften_wording_only(req: EmailRequest, rules: AnalyzeResponse, result: AnalyzeResponse,
+                        age: int | None) -> AnalyzeResponse:
+    """Thư mã đăng nhập thật nào cũng có "password", "expire"... nên chỉ riêng câu chữ (luật từ khóa + học máy) thì
+    không đủ kết luận lừa đảo khi người gửi và link khớp nhau. Tên miền lâu năm / phổ biến: về an toàn.
+    Tên miền mới hoặc không rõ tuổi: tối đa "đáng ngờ", vì kẻ gian cũng tự mua được tên miền."""
+    wording = {"Có lời lẽ", "Nhắc tới", "Hứa hẹn"}
+    if any(s.points > 0 and not any(s.label.startswith(w) for w in wording) for s in rules.breakdown):
+        return result  # có dấu hiệu thật (mạo danh, link lạ, Reply-To khác)
+    if not own_links_only(req):
+        return result
+    domain = _base(_domain_of(req.sender))
+    trusted = is_popular(domain) or (age is not None and age >= OLD_DOMAIN_DAYS)
+    cap = 0.2 if trusted else 0.45
+    if result.score <= cap:
+        return result
+    why = "tên miền hoạt động lâu năm" if trusted else "nhưng chưa rõ độ tin cậy của tên miền"
+    label = f"Giảm điểm: người gửi và link cùng thuộc {domain}, {why}; chỉ có câu chữ là giống thư lừa đảo."
+    signal = Signal(layer="rule", label=label, points=round(cap - result.score, 2))
+    return result.model_copy(update={"score": cap, "verdict": verdict_of(cap), "reasons": result.reasons + [label],
+                                     "breakdown": result.breakdown + [signal]})
+
+
+def _age_text(days: int) -> str:
+    return f"{days // 365} năm" if days >= 365 else f"{days} ngày"
+
+
+def email_checks(req: EmailRequest, age: int | None) -> list[Check]:
+    """Những gì đã kiểm tra, viết cho người dùng tự đối chiếu. Chỉ nêu điều code tra được, không suy đoán."""
+    checks: list[Check] = []
+
+    def add(status, text):
+        checks.append(Check(status=status, text=text))
+
+    domain = _domain_of(req.sender)
+    if not domain:
+        add("info", "Không đọc được địa chỉ người gửi.")
+    elif is_free_mail(domain):
+        add("info", f"Gửi từ hộp thư miễn phí ({domain}): ai cũng tạo được, không chứng minh là công ty hay ngân hàng nào.")
+    elif _official_host(domain):
+        add("ok", f"Người gửi dùng tên miền chính thức: {domain}.")
+    else:
+        add("info", f"Tên miền người gửi: {domain} (không có trong danh sách thương hiệu PhishGuard biết).")
+    if age is not None:
+        status = "ok" if age >= OLD_DOMAIN_DAYS else "warn" if age < 90 else "info"
+        add(status, f"Tên miền {_base(domain)} đã đăng ký {_age_text(age)}"
+                    + (" (rất mới, hay gặp ở trang lừa đảo)." if age < 90 else "."))
+
+    hosts = _targets(req)
+    if not hosts:
+        add("info", "Không có link nào trong thư.")
+    else:
+        shown = ", ".join(hosts[:4]) + (f" và {len(hosts) - 4} nơi khác" if len(hosts) > 4 else "")
+        foreign = [h for h in hosts if not (domain and _base(h) == _base(domain)) and not _official_host(h)
+                   and not is_tracker(h)]
+        if foreign:
+            add("warn" if domain and not is_free_mail(domain) else "info",
+                f"Link dẫn tới tên miền khác người gửi: {', '.join(foreign[:4])}.")
+        elif domain and all(_base(h) == _base(domain) for h in hosts):
+            add("ok", f"Mọi link đều về đúng tên miền người gửi: {shown}.")
+        else:
+            add("info", f"Link dẫn tới: {shown}.")
+    return checks

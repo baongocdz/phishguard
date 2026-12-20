@@ -9,7 +9,8 @@ from . import gemini_client
 from .config import settings
 from .domains import cache_key, candidate_domains, is_lan_host
 from .gemini_client import GeminiOutput
-from .email_rules import DOMAIN_IN_TEXT, _domain_of, is_official_and_clean, run_email_rules
+from .email_rules import (DOMAIN_IN_TEXT, _domain_of, email_checks, is_free_mail, is_official_and_clean,
+                          run_email_rules, soften_wording_only)
 from . import domain_age, ml, safebrowsing, shortlinks, text_ml, url_model
 from .heuristics import BRANDS, GAMBLING_REASON, USER_CONTENT, is_trusted_host, run_heuristics, verdict_of
 from .popular import is_popular
@@ -21,7 +22,7 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v14"
+CACHE_VERSION = "v15"
 
 
 # Đuôi chỉ cơ quan nhà nước / trường học mới đăng ký được (VNNIC cấp có kiểm tra): mô hình học máy học từ tên miền
@@ -283,7 +284,10 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
     # Thư từ tên miền chính chủ, link sạch (thông báo bảo mật của Google, ngân hàng): tin luôn. Gemini đọc
     # "phát hiện đăng nhập lạ…" dễ đoán là đáng ngờ; giả mạo đúng tên miền thì chính Gmail chặn (DMARC).
     official = is_official_and_clean(rules)
-    result = rules if official else apply_text_ml(req, rules)
+    sender = _domain_of(req.sender)
+    age = None if official or not sender or is_free_mail(sender) or is_trusted_host(sender) \
+        else await domain_age.age_days(sender) or await domain_age.age_days(sender)  # RDAP lần đầu hay quá 3 s
+    result = rules if official else soften_wording_only(req, rules, apply_text_ml(req, rules), age)
     gemini_failed = False
     # Email do người dùng chủ động mở/dán nên hỏi Gemini khi luật chưa chắc chắn.
     if gemini_client.api_keys() and result.score < 0.6 and not official:
@@ -292,6 +296,7 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
             gemini_failed = True
         else:
             result = merge(result, g)
+    result = result.model_copy(update={"checks": email_checks(req, age)})
 
     if not gemini_failed:
         await db["cache"].update_one(

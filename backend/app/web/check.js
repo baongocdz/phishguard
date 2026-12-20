@@ -123,6 +123,8 @@ function showResult(r, target, extra = []) {
     ...extra,
     why,
     reasons,
+    r.checks?.length ? el("div", {}, el("p", { class: "muted" }, "Đã kiểm tra:"),
+      el("ul", {}, r.checks.map((c) => el("li", {}, `${{ ok: "✓ ", warn: "⚠ " }[c.status] || ""}${c.text}`)))) : "",
   ];
   if (target && target.url) children.push(reportBox(target, r));
   showBox(`result ${r.verdict}`, ...children);
@@ -141,7 +143,7 @@ function explainTable(signals) {
   const rows = signals.map((s) => el("div", { class: "bd-row" },
     el("span", { class: `bd-tag ${s.layer}` }, LAYER[s.layer] || s.layer),
     el("span", {}, s.label),
-    el("span", { class: "bd-pts" }, s.points > 0 ? `+${s.points}` : "0")));
+    el("span", { class: "bd-pts" }, s.points > 0 ? `+${s.points}` : String(s.points))));
   return el("div", { class: "bd" }, el("p", { class: "bd-title" }, icon("i-layers"), "Vì sao ra kết quả này?"), ...rows);
 }
 
