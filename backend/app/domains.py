@@ -32,11 +32,22 @@ def is_lan_host(hostname: str) -> bool:
     return any(ip in net for net in LAN_NETWORKS if ip.version == net.version)
 
 
+# Đuôi công cộng hai phần mà quy tắc "com/net/org... + 2 chữ" không bắt được: mỗi tên đứng trước là của một người khác.
+PUBLIC_SUFFIXES = {
+    "id.vn", "io.vn", "ai.vn", "biz.vn", "info.vn", "name.vn", "pro.vn", "health.vn", "int.vn",
+    "my.id", "web.id", "biz.id", "or.id", "go.id", "sch.id", "ne.jp", "or.jp", "go.jp", "or.kr", "go.kr", "in.th",
+    "or.th", "go.th", "me.uk", "org.uk", "web.tr", "gen.tr", "firm.in", "ind.in", "gen.in", "web.za", "co.com",
+    "us.com", "eu.com", "uk.com", "za.com", "ru.com", "sa.com", "de.com", "cn.com", "br.com", "in.net", "eu.org",
+}
+
+
 def registrable_domain(hostname: str) -> str:
     """Tên miền gốc đã đăng ký: mail.paypal.com -> paypal.com, a.x.com.vn -> x.com.vn.
     Cách cắt đơn giản (không dùng Public Suffix List), đủ cho các đuôi phổ biến."""
     parts = hostname.lower().rstrip(".").split(".")
     if len(parts) >= 3 and parts[-2] in {"com", "net", "org", "edu", "gov", "co", "ac"} and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    if len(parts) >= 3 and ".".join(parts[-2:]) in PUBLIC_SUFFIXES:
         return ".".join(parts[-3:])
     return ".".join(parts[-2:])
 

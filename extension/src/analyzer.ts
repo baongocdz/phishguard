@@ -38,6 +38,7 @@ function tokens(host: string): string[] {
   return host
     .split(/[.-]/)
     .filter(Boolean)
+    .map((t) => t.replace(/^www(?=.)/, "")) // wwwroblox.com.pl: "www" dính liền tên thương hiệu
     .map((t) => t.replace(/[013457]/g, (c) => LEET[c]));
 }
 
@@ -113,6 +114,8 @@ function lookalikeBrand(host: string, parts: string[]): string | undefined {
     for (const t of parts) {
       const fixed = HOMOGLYPHS.reduce((s, [fake, real]) => s.split(fake).join(real), t);
       if (fixed !== t && fixed.startsWith(b)) return b;
+      // Tên ngân hàng ngắn chỉ khác phần đầu là ngân hàng khác (LPBank, ABBANK), không phải nhái TPBank.
+      if (b.length <= 6 && b.endsWith("bank") && t.endsWith("bank")) continue;
       if (t !== b && !LOOKALIKE_WORDS.has(t) && editDistance(t, b, limit) <= limit) return b;
     }
   }
@@ -137,9 +140,10 @@ export async function analyzeLocal(info: Pick<PageInfo, "url" | "hostname" | "pr
     score += 0.4;
     reasons.push("Địa chỉ trang là IP thay vì tên miền.");
   }
-  if (info.url.includes("@")) {
+  // Chỉ tính '@' TRƯỚC tên miền (vietcombank.com.vn@evil.top); tiktok.com/@ten, ?email=a@b là bình thường.
+  if (info.url.replace(/^[a-z]+:[/][/]/i, "").split(/[/?#\\]/)[0].includes("@")) {
     score += 0.3;
-    reasons.push("URL chứa ký tự '@' (có thể che giấu tên miền thật).");
+    reasons.push("Địa chỉ có ký tự '@' trước tên miền (che giấu tên miền thật).");
   }
   if (info.hostname.length > 40 || (info.hostname.match(/-/g) ?? []).length >= 3) {
     score += 0.2;
@@ -173,7 +177,7 @@ export async function analyzeLocal(info: Pick<PageInfo, "url" | "hostname" | "pr
       score += 0.2;
       reasons.push("Đuôi tên miền thường bị dùng cho trang lừa đảo.");
     }
-    if (parts.some((t) => LURE_WORDS.some((w) => t.includes(w)))) {
+    if (!isTrustedHost(host) && parts.some((t) => LURE_WORDS.some((w) => t.includes(w)))) {
       score += 0.2;
       reasons.push("Tên miền chứa từ ngữ dụ đăng nhập/xác minh.");
     }
@@ -246,7 +250,10 @@ export async function analyzeEmailLocal(email: EmailInfo): Promise<AnalysisResul
 /** Phân tích email/tin nhắn. Máy chủ lỗi thì chấm link tại máy; null: chưa kết luận được. */
 export async function analyzeEmail(email: EmailInfo): Promise<AnalysisResult | null> {
   try {
-    return await postJson<AnalysisResult>("/analyze-email", email, EMAIL_TIMEOUT_MS);
+    const { partial, ...body } = email;
+    const r = await postJson<AnalysisResult>("/analyze-email", body, EMAIL_TIMEOUT_MS);
+    // Bỏ "checks": máy chủ không biết là thiếu nội dung nên sẽ ghi "Không có link nào trong thư".
+    return partial ? { ...r, partial, checks: undefined } : r;
   } catch {
     return analyzeEmailLocal(email);
   }

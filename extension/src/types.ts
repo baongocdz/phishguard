@@ -14,6 +14,7 @@ export interface PageInfo {
 }
 
 export interface EmailInfo {
+  partial?: boolean; // Gmail vẽ thư trong khung riêng: chỉ đọc được người gửi và tiêu đề
   sender: string; // "Tên <a@b.com>"
   replyTo: string;
   subject: string;
@@ -30,6 +31,7 @@ export interface AnalysisResult {
   source: string;
   url?: string; // trang được chấm (extension tự gắn để popup so với tab hiện tại)
   breakdown?: { layer: string; label: string; points: number }[]; // mỗi lớp góp bao nhiêu điểm
+  partial?: boolean; // email: chưa đọc được nội dung thư nên "safe" KHÔNG có nghĩa là an toàn
   checks?: { status: "ok" | "warn" | "info"; text: string }[]; // chỉ có với email: những gì đã kiểm tra
 }
 

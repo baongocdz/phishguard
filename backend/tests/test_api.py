@@ -625,7 +625,7 @@ def test_official_clean_email_skips_gemini(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
     calls = []
 
-    async def fake(req):
+    async def fake(req, established=()):
         calls.append(req)
         return None
 
@@ -823,12 +823,17 @@ def test_login_code_email_not_called_phishing(monkeypatch, days, verdict):
 
 
 @pytest.mark.parametrize("change", [
-    {"links": [{"text": "Change password", "href": "https://albion-login.example.net/x"}]},
-    {"links": []},
+    {"links": [{"text": "Change password", "href": "https://albion-login.weebly.com/x"}]},  # nơi ai cũng tạo được trang
+    {"links": [{"text": "Change password", "href": "https://bit.ly.example/x"}], "sender": "A <a@new-domain.example>"},
     {"sender": "Albion Online <albion.support@yahoo.com>"},
 ])
 def test_wording_is_not_softened_without_matching_links(monkeypatch, change):
+    from app import domain_age
     _with_age(monkeypatch, 4000)
+
+    async def age(host):
+        return 4000 if host == "albiononline.com" else 5
+    monkeypatch.setattr(domain_age, "age_days", age)
     c, _ = make_client()
     assert c.post("/analyze-email", json=LOGIN_CODE | change).json()["verdict"] == "phishing"
 

@@ -29,6 +29,7 @@ export function baseDomain(host: string): string {
   if (/^[\d.]+$/.test(host) || host.includes(":") || !host.includes(".")) return host;
   const parts = host.split(".");
   const n = /^(com|net|org|gov|edu|co|ac|info|biz|name|pro|int|health|or|ne|go)\.[a-z]{2}$/.test(parts.slice(-2).join("."))
+    || /^((id|io|ai)\.vn|(my|web)\.id)$/.test(parts.slice(-2).join(".")) // a.id.vn và b.id.vn là của hai người khác nhau
     || PLATFORMS.has(parts.slice(-2).join(".")) ? 3 : 2;
   return parts.slice(-n).join(".");
 }

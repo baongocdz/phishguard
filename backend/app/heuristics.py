@@ -76,6 +76,9 @@ BRANDS: dict[str, list[str]] = {
     "tpbank": ["tpb.vn", "tpbank.vn"],
     "sacombank": ["sacombank.com", "sacombank.com.vn", "isacombank.com.vn"],
     "momo": ["momo.vn"],
+    "vcb": ["vietcombank.com.vn", "vcbs.com.vn", "vcbf.com"],
+    "evn": ["evn.com.vn", "evnspc.vn", "evnhcmc.vn", "evnhanoi.vn", "evnhanoi.com.vn", "cpc.vn", "npc.com.vn"],
+    "vnpost": ["vnpost.vn"],
     "garena": ["garena.vn", "garena.com", "garenanow.com"],
     "vpbank": ["vpbank.com.vn", "vpbanks.com.vn"],
     "hdbank": ["hdbank.com.vn", "hdbank.vn"],
@@ -176,7 +179,14 @@ LEET = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"
 
 def _tokens(host: str) -> list[str]:
     """Tách tên miền theo '.' và '-', đổi chữ số giả chữ cái về chữ."""
-    return [t.translate(LEET) for t in re.split(r"[.-]", host) if t]
+    parts = (t.removeprefix("www") or t for t in re.split(r"[.-]", host) if t)  # wwwroblox.com.pl: "www" dính liền
+    return [t.translate(LEET) for t in parts]
+
+
+def has_userinfo(url: str) -> bool:
+    """'@' nằm TRƯỚC tên miền (https://vietcombank.com.vn@evil.top): trình duyệt mở evil.top. '@' ở phần sau là bình
+    thường (tiktok.com/@ten, google.com/maps/@10.9, ?email=a@b)."""
+    return "@" in re.split(r"[/?#\\]", url.split("://", 1)[-1], maxsplit=1)[0]
 
 
 # Cặp ký tự trông giống một chữ khác: vietcornbank -> vietcombank, vvebsite -> website.
@@ -215,6 +225,8 @@ def lookalike_brand(host: str, tokens: list[str]) -> str | None:
                 fixed = fixed.replace(fake, real)
             if fixed != t and fixed.startswith(b):
                 return b
+            if len(b) <= 6 and b.endswith("bank") and t.endswith("bank"):
+                continue  # tên ngân hàng ngắn chỉ khác phần đầu là ngân hàng khác: LPBank, ABBANK, GPBank, mBank
             if t != b and t not in LOOKALIKE_WORDS and _edit_distance(t, b, limit) <= limit:
                 return b
     return None
@@ -257,8 +269,8 @@ def run_heuristics(req: AnalyzeRequest) -> AnalyzeResponse:
         t.add(0.2, "Trang không dùng HTTPS.")
     if is_ip(host):
         t.add(0.4, "Địa chỉ trang là IP thay vì tên miền.")
-    if "@" in req.url:
-        t.add(0.3, "URL chứa ký tự '@' (có thể che giấu tên miền thật).")
+    if has_userinfo(req.url):
+        t.add(0.3, "Địa chỉ có ký tự '@' trước tên miền (che giấu tên miền thật).")
     if len(host) > 40 or host.count("-") >= 3:
         t.add(0.2, "Tên miền quá dài hoặc có nhiều dấu gạch ngang.")
     if "xn--" in host:
@@ -281,7 +293,7 @@ def run_heuristics(req: AnalyzeRequest) -> AnalyzeResponse:
             t.add(0.4, f"Tên miền na ná thương hiệu '{lookalike}' (dùng ký tự gần giống để đánh lừa).")
         if host.rsplit(".", 1)[-1] in SUSPICIOUS_TLDS:
             t.add(0.2, "Đuôi tên miền thường bị dùng cho trang lừa đảo.")
-        if any(w in t for t in tokens for w in LURE_WORDS):
+        if not is_trusted_host(host) and any(w in t for t in tokens for w in LURE_WORDS):
             t.add(0.2, "Tên miền chứa từ ngữ dụ đăng nhập/xác minh.")
 
     # Nội dung: trang cờ bạc (≥ 2 từ khóa trong tiêu đề, hoặc ≥ 3 trong tiêu đề + chữ trên trang).

@@ -15,7 +15,8 @@ from .threatfeeds import USER_CONTENT as SHARED_PLATFORMS
 NAMES = {"paypal": "PayPal", "icloud": "iCloud", "office365": "Office 365", "youtube": "YouTube", "github": "GitHub",
          "vietinbank": "VietinBank", "bidv": "BIDV", "mbbank": "MB Bank", "tpbank": "TPBank", "momo": "MoMo",
          "vpbank": "VPBank", "hdbank": "HDBank", "vnpay": "VNPAY", "vneid": "VNeID", "vinaphone": "VinaPhone",
-         "mobifone": "MobiFone", "tiktok": "TikTok", "steamcommunity": "Steam"}
+         "mobifone": "MobiFone", "tiktok": "TikTok", "steamcommunity": "Steam", "vcb": "Vietcombank (VCB)",
+         "evn": "EVN", "vnpost": "VNPost"}
 
 # Rủi ro đặc trưng của từng loại dịch vụ, để lời khuyên cho trang chính chủ không giống hệt nhau.
 _BANK = "Không đưa mã OTP cho bất kỳ ai, kể cả người tự xưng là nhân viên ngân hàng gọi tới."
@@ -26,7 +27,7 @@ _GAME = "Không nhập tài khoản game vào trang tặng quà, và không mua 
 _TELCO = "Không đọc mã OTP cho người gọi tới tự xưng nhân viên nhà mạng đòi nâng cấp SIM."
 TIPS = {
     **dict.fromkeys(("vietcombank", "techcombank", "vietinbank", "agribank", "bidv", "mbbank", "tpbank", "sacombank", "vpbank",
-                     "hdbank", "momo", "vnpay", "paypal"), _BANK),
+                     "hdbank", "momo", "vnpay", "paypal", "vcb"), _BANK),
     **dict.fromkeys(("shopee", "lazada", "amazon"), _SHOP),
     **dict.fromkeys(("facebook", "instagram", "zalo", "tiktok"), _SOCIAL),
     **dict.fromkeys(("google", "gmail", "microsoft", "outlook", "office365", "apple", "icloud"), _MAIL),
@@ -36,6 +37,8 @@ TIPS = {
     "netflix": "Email báo hết hạn hay lỗi thanh toán thường bị giả mạo: tự mở ứng dụng để kiểm tra, không bấm link trong email.",
     "github": "Mã nguồn và file tải về do người dùng đăng, GitHub không bảo đảm an toàn: xem kỹ tác giả trước khi chạy.",
     "binance": "Không chuyển tiền theo hướng dẫn của nhóm chat hay người lạ rủ đầu tư, và không đưa mã xác thực cho ai.",
+    "evn": "Tin nhắn dọa cắt điện kèm link thường là giả: tra và trả tiền điện trong ứng dụng EVN hoặc ngân hàng.",
+    "vnpost": "Bưu điện không yêu cầu nhập số thẻ để nhận hàng: tra mã vận đơn trực tiếp trên trang này.",
     "vneid": "Cơ quan công an không gọi điện yêu cầu cài ứng dụng qua link: chỉ cài từ cửa hàng ứng dụng.",
 }
 

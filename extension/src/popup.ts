@@ -103,20 +103,26 @@ async function showEmailResult(tab: chrome.tabs.Tab): Promise<void> {
   const stored: EmailResult | null = tab.id
     ? await chrome.runtime.sendMessage({ type: "GET_EMAIL_RESULT", tabId: tab.id } satisfies ExtMessage)
     : null;
-  if (!stored) {
+  // Gmail: #inbox/<mã thư>, #search/abc/<mã thư>... So theo mã thư.
+  const threadId = (u = "") => (u.split("#")[1] ?? "").split("/").pop() ?? "";
+  const same = !!stored && threadId(stored.url) !== "" && threadId(stored.url) === threadId(tab.url);
+  // Mã thư của Gmail dài 16 ký tự trở lên; #inbox, #search/abc thì không phải đang mở thư.
+  const open = /[/][A-Za-z0-9]{16,}$/.test(tab.url?.split("#")[1] ?? "");
+  // Đang mở thư khác: không hiện "An toàn" của thư trước, dễ bị hiểu là của thư này.
+  if (!stored || (open && !same)) {
     $("url").textContent = "Gmail";
     $("verdict").className = "chip none";
-    // Mã thư của Gmail dài 16 ký tự trở lên; #inbox, #search/abc thì không phải đang mở thư.
-    const open = /[/][A-Za-z0-9]{16,}$/.test(tab.url?.split("#")[1] ?? "");
     $("verdict").textContent = open ? "Chưa có kết quả cho email này" : "Mở một email để PhishGuard kiểm tra";
     if (open) $("source").textContent = "Đang kiểm tra hoặc máy chủ chưa trả lời. Xem thanh PhishGuard dưới tiêu đề thư, rồi mở lại cửa sổ này.";
     return;
   }
-  // Gmail: #inbox/<mã thư>, #search/abc/<mã thư>... So theo mã thư; khác thư thì vẫn hiện kết quả
-  // gần nhất nhưng ghi rõ.
-  const threadId = (u = "") => (u.split("#")[1] ?? "").split("/").pop() ?? "";
-  const same = threadId(stored.url) !== "" && threadId(stored.url) === threadId(tab.url);
   $("url").textContent = `${same ? "" : "Email vừa kiểm tra gần nhất: "}✉ ${stored.subject || "(không tiêu đề)"} — ${stored.sender}`;
+  if (stored.result.partial && stored.result.verdict === "safe") {
+    $("verdict").className = "chip none";
+    $("verdict").textContent = "Chưa đọc được nội dung thư";
+    $("source").textContent = "Gmail hiển thị thư này trong khung riêng. Mới kiểm tra địa chỉ người gửi và tiêu đề, chưa thấy gì lạ. Chưa kiểm tra link.";
+    return;
+  }
   showVerdict(stored.result);
 }
 

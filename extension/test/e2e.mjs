@@ -420,6 +420,16 @@ await test("Gmail: thư mã đăng nhập thật (Albion) → không kết luậ
   return `${stored.result.verdict} ${stored.result.score}`;
 });
 
+// Gmail vẽ một số thư (vd lời mời Google Drive) trong khung riêng: div.a3s không có chữ.
+await test("Gmail: thư nằm trong khung riêng → báo chưa đọc được, không im lặng, không báo an toàn", async () => {
+  const html = `<!doctype html><meta charset="utf-8"><body><div class="ha"><h2 class="hP">Thư mục được chia sẻ với bạn</h2></div>
+    <div class="gs"><span class="gD" email="drive-shares-dm-noreply@google.com" name="TKCA (thông qua Google Drive)">TKCA</span>
+    <div class="ii gt"><div class="a3s"><iframe srcdoc="<p>TKCA đã chia sẻ một thư mục</p>"></iframe></div></div></div></body>`;
+  const { box, stored } = await openFakeGmail("DRIVEDRIVEDRIVE1", html);
+  if (!/unread/.test(box.cls) || !stored?.result.partial) throw new Error(`${box.cls} ${box.text}`);
+  return box.text.slice(0, 90);
+});
+
 await test("Gmail: máy chủ bị chặn (429) → chấm link tại máy, link giả ngân hàng vẫn báo đỏ", async () => {
   await worker.evaluate(() => {
     self.realFetch = self.fetch;

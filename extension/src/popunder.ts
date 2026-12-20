@@ -22,7 +22,7 @@ const AUTH_PATH = /\/(oauth2?|authorize|auth|login|signin|sign-in|sso|connect|ch
 const NEW_TAB_WINDOW_MS = 5000; // Chrome chỉ cho trang mở tab mới trong vài giây sau cú bấm
 const SAME_TAB_WINDOW_MS = 8000; // tính tới lúc trang quảng cáo trả lời (cú bấm cũ đã bị xóa khi tab sang trang)
 // Đuôi hai cấp hay gặp: abc.com.vn và xyz.com.vn là hai trang khác nhau.
-const TWO_LEVEL = /\.(com|net|org|edu|gov|ac|co|info|biz|name|pro|int|health)\.[a-z]{2}$/;
+const TWO_LEVEL = /\.(com|net|org|edu|gov|ac|co|info|biz|name|pro|int|health)\.[a-z]{2}$|\.(id|io|ai)\.vn$|\.(my|web)\.id$/;
 
 function hostOf(url: string): string {
   try {

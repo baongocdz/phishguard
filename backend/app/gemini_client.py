@@ -125,8 +125,14 @@ async def classify_with_gemini(req: AnalyzeRequest) -> GeminiOutput | None:
     return await _classify(build_prompt(req), SYSTEM_PROMPT)
 
 
-async def classify_email(req: EmailRequest) -> GeminiOutput | None:
-    return await _classify(build_email_prompt(req), EMAIL_SYSTEM_PROMPT)
+async def classify_email(req: EmailRequest, established: list[str] = ()) -> GeminiOutput | None:
+    """`established`: tên miền máy chủ đã xác minh là lâu năm / phổ biến, để Gemini không báo nhầm bản tin thật."""
+    system = EMAIL_SYSTEM_PROMPT
+    if established:
+        system += (f"- Verified by this tool, not by the sender: {', '.join(established[:12])} are long-established "
+                   "domains. Companies often use sister or click-tracking domains, so a link text that differs from "
+                   "one of these is not suspicious by itself. Everything else still applies.\n")
+    return await _classify(build_email_prompt(req), system)
 
 
 async def _call_chat(key: str, system: str, messages: list[dict]) -> str:

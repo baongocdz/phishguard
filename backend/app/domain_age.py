@@ -15,6 +15,8 @@ from .domains import is_ip, is_lan_host, registrable_domain
 log = logging.getLogger("phishguard.domain_age")
 
 RDAP_URL = "https://rdap.org/domain/{}"
+# .com / .net hỏi thẳng máy chủ gốc: nhanh hơn, không bị rdap.org giới hạn lượt gọi.
+RDAP_DIRECT = {"com": "https://rdap.verisign.com/com/v1/domain/{}", "net": "https://rdap.verisign.com/net/v1/domain/{}"}
 TIMEOUT = 3.0
 _memo: dict[str, tuple[int | None, float]] = {}
 MEMO_SECONDS = 6 * 3600
@@ -44,13 +46,15 @@ async def age_days(hostname: str) -> int | None:
     age = None
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-            resp = await client.get(RDAP_URL.format(domain), headers={"Accept": "application/rdap+json"})
+            resp = await client.get(RDAP_DIRECT.get(domain.rsplit(".", 1)[-1], RDAP_URL).format(domain), headers={"Accept": "application/rdap+json"})
         if resp.status_code == 200:
             for event in resp.json().get("events", []):
                 if event.get("eventAction") == "registration":
                     created = datetime.fromisoformat(event["eventDate"].replace("Z", "+00:00"))
                     age = max(0, (datetime.now(timezone.utc) - created).days)
                     break
+        elif resp.status_code == 429 or resp.status_code >= 500:
+            return None  # máy chủ RDAP bận: không nhớ, lần sau thử lại
     except (httpx.HTTPError, ValueError, KeyError) as e:
         log.warning("RDAP lỗi với %s: %s", domain, e)
         return None  # lỗi mạng: không nhớ, lần sau thử lại

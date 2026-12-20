@@ -7,10 +7,10 @@ from urllib.parse import urlsplit
 
 from . import gemini_client
 from .config import settings
-from .domains import cache_key, candidate_domains, is_lan_host
+from .domains import cache_key, candidate_domains, is_lan_host, registrable_domain
 from .gemini_client import GeminiOutput
-from .email_rules import (DOMAIN_IN_TEXT, _domain_of, email_checks, is_free_mail, is_official_and_clean,
-                          run_email_rules, soften_wording_only)
+from .email_rules import (DOMAIN_IN_TEXT, OLD_DOMAIN_DAYS, RESTRICTED_SUFFIX, _domain_of, can_be_established, domains_to_look_up, email_checks,
+                          established_domains, is_official_and_clean, run_email_rules, soften_wording_only)
 from . import domain_age, ml, safebrowsing, shortlinks, text_ml, url_model
 from .heuristics import BRANDS, GAMBLING_REASON, USER_CONTENT, is_trusted_host, run_heuristics, verdict_of
 from .popular import is_popular
@@ -22,12 +22,10 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v15"
+CACHE_VERSION = "v18"
 
 
-# Đuôi chỉ cơ quan nhà nước / trường học mới đăng ký được (VNNIC cấp có kiểm tra): mô hình học máy học từ tên miền
-# quốc tế nên dễ chấm nhầm (tdmu.edu.vn, dichvucong.gov.vn) → không cộng điểm học máy. Luật vẫn chạy bình thường.
-RESTRICTED_SUFFIX = re.compile(r"\.(gov|edu|ac|mil|int)(\.[a-z]{2})?$")
+OWN_HOSTS = {"phishguard-backend-g3w0.onrender.com"}  # chính trang PhishGuard
 
 
 def ml_skipped(host: str) -> bool:
@@ -42,7 +40,7 @@ def ml_skipped(host: str) -> bool:
       (localhost từng bị chấm 97% lừa đảo)."""
     host = host.lower().rstrip(".")
     return bool("." not in host or is_trusted_host(host) or RESTRICTED_SUFFIX.search(host) or is_popular(host)
-                or host in USER_CONTENT)
+                or host in USER_CONTENT or host in OWN_HOSTS)
 
 
 def url_prediction(host: str) -> tuple[float | None, float, float]:
@@ -84,6 +82,32 @@ def apply_ml(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
     signal = Signal(layer="ml", label=reason, points=round(score - result.score, 2))
     return AnalyzeResponse(verdict=verdict_of(score), score=score, reasons=result.reasons + [reason],
                            source=result.source, breakdown=result.breakdown + [signal])
+
+
+# accounts.krafton.com, online.acb.com.vn; KHÔNG khớp belep-telekom-hu.vh23952.vh.net.pl (khách thuê hosting tự đặt).
+SIMPLE_SUBDOMAIN = re.compile(r"^(?:[a-z]{1,20}\.){0,2}$")
+
+
+async def drop_ml_if_established(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
+    """Học máy chỉ nhìn TÊN máy nên hay chấm nhầm tên miền phụ của trang thật (accounts.krafton.com, my.azdigi.com).
+    Tên miền gốc đăng ký từ 1 năm và tên không nhái thương hiệu thì bỏ điểm học máy. Đã đo trên link OpenPhish thật trước khi
+    thêm luật này (docs/GHI_CHU_DU_AN.md, 20/12/2026)."""
+    ml_points = sum(s.points for s in result.breakdown if s.layer == "ml")
+    base = registrable_domain(req.hostname)
+    if not ml_points or result.verdict == "safe" or req.protocol != "https:" or not can_be_established(base) \
+            or not SIMPLE_SUBDOMAIN.match(req.hostname.lower().rstrip(".").removesuffix(base)) \
+            or any("thương hiệu" in s.label for s in result.breakdown if s.layer == "rule"):
+        return result
+    age = await _age(req.hostname)
+    if age is None or age < OLD_DOMAIN_DAYS:
+        return result
+    score = round(sum(s.points for s in result.breakdown if s.layer != "ml"), 2)
+    score = min(1.0, score)
+    dropped = {s.label for s in result.breakdown if s.layer == "ml"}
+    note = f"Tên miền {base} đã đăng ký {age // 365} năm nên không tính điểm học máy theo tên miền."
+    return result.model_copy(update={
+        "score": score, "verdict": verdict_of(score), "reasons": [r for r in result.reasons if r not in dropped],
+        "breakdown": [s for s in result.breakdown if s.layer != "ml"] + [Signal(layer="age", label=note, points=0.0)]})
 
 
 async def apply_domain_age(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
@@ -225,7 +249,8 @@ async def _analyze(db, req: AnalyzeRequest) -> AnalyzeResponse:
         await _save_cache(db, key, req.hostname, result)
         return result
 
-    result = apply_community(req, apply_ml(req, run_heuristics(req)), reporters)
+    result = await drop_ml_if_established(req, apply_ml(req, run_heuristics(req)))
+    result = apply_community(req, result, reporters)
     result = await apply_domain_age(req, result)
     gemini_failed = False
 
@@ -248,6 +273,12 @@ async def _save_cache(db, key: str, hostname: str, result: AnalyzeResponse) -> N
                   "created_at": datetime.now(timezone.utc)}},
         upsert=True,
     )
+
+
+async def _age(domain: str) -> int | None:
+    """RDAP lần đầu hay quá 3 s: thử lại một lần (không tra được thì thư thật dễ bị báo nhầm)."""
+    age = await domain_age.age_days(domain)
+    return age if age is not None else await domain_age.age_days(domain)
 
 
 async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
@@ -284,19 +315,26 @@ async def analyze_email(db, req: EmailRequest) -> AnalyzeResponse:
     # Thư từ tên miền chính chủ, link sạch (thông báo bảo mật của Google, ngân hàng): tin luôn. Gemini đọc
     # "phát hiện đăng nhập lạ…" dễ đoán là đáng ngờ; giả mạo đúng tên miền thì chính Gmail chặn (DMARC).
     official = is_official_and_clean(rules)
-    sender = _domain_of(req.sender)
-    age = None if official or not sender or is_free_mail(sender) or is_trusted_host(sender) \
-        else await domain_age.age_days(sender) or await domain_age.age_days(sender)  # RDAP lần đầu hay quá 3 s
-    result = rules if official else soften_wording_only(req, rules, apply_text_ml(req, rules), age)
+    result = rules if official else apply_text_ml(req, rules)
+    ages: dict[str, int | None] = {}
+    trusted: frozenset[str] = frozenset()
+    if not official:
+        sender_base = registrable_domain(_domain_of(req.sender))
+        # Thư bị nghi ngờ mới tra tuổi mọi link; thư bình thường chỉ tra người gửi (để hiện ở mục "Đã kiểm tra").
+        wanted = [d for d in domains_to_look_up(req) if result.verdict != "safe" or d == sender_base]
+        ages = dict(zip(wanted, await asyncio.gather(*(_age(d) for d in wanted))))
+        trusted = established_domains(req, ages)
+        rules = run_email_rules(req, trusted)  # chấm lại khi đã biết tên miền nào có gốc gác
+        result = soften_wording_only(req, rules, apply_text_ml(req, rules), trusted)
     gemini_failed = False
     # Email do người dùng chủ động mở/dán nên hỏi Gemini khi luật chưa chắc chắn.
     if gemini_client.api_keys() and result.score < 0.6 and not official:
-        g = await gemini_client.classify_email(req)
+        g = await gemini_client.classify_email(req, sorted(trusted))
         if g is None:
             gemini_failed = True
         else:
             result = merge(result, g)
-    result = result.model_copy(update={"checks": email_checks(req, age)})
+    result = result.model_copy(update={"checks": email_checks(req, ages.get(registrable_domain(_domain_of(req.sender))), trusted)})
 
     if not gemini_failed:
         await db["cache"].update_one(

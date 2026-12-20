@@ -19,14 +19,35 @@ async function enabled(): Promise<boolean> {
 const isVisible = (el: Element) => el.getClientRects().length > 0;
 const visibleSubject = () => Array.from(document.querySelectorAll<HTMLElement>("h2.hP")).find(isVisible);
 
+/** Một số thư Gmail vẽ trong khung (iframe) riêng, script này không đọc được chữ bên trong. Khi đó vẫn kiểm tra
+ *  người gửi + tiêu đề và nói rõ là chưa đọc được nội dung, thay vì im lặng. */
+const UNREAD_WAIT = 2500; // thư đang tải cũng chưa có chữ: chờ chừng này mới kết luận là không đọc được
+let unreadSince = 0;
+let unreadKey = "";
+function readHeaderOnly(subject: string): { key: string; info: EmailInfo; anchor: HTMLElement } | null {
+  const senderEl = Array.from(document.querySelectorAll<HTMLElement>("span.gD[email]")).filter(isVisible).at(-1);
+  if (!senderEl || !visibleSubject()) return null;
+  const sender = `${senderEl.getAttribute("name") ?? ""} <${senderEl.getAttribute("email")}>`;
+  const key = `unread|${location.hash}|${sender}|${subject}`;
+  if (key !== unreadKey || !unreadSince) {
+    unreadKey = key;
+    unreadSince = Date.now();
+    window.setTimeout(() => schedule(0), UNREAD_WAIT + 100);
+  }
+  if (Date.now() - unreadSince < UNREAD_WAIT) return null;
+  return { key, info: { sender, replyTo: "", subject, body: "", links: [], partial: true }, anchor: senderEl };
+}
+
 function readOpenEmail(): { key: string; info: EmailInfo; anchor: HTMLElement } | null {
   const subject = visibleSubject()?.innerText.trim() ?? "";
   // Một cuộc hội thoại có thể có nhiều thư; lấy thư cuối cùng đang mở VÀ đang hiện trên màn hình
   // (Gmail giữ sẵn các khung div.a3s bị ẩn; chèn banner vào đó thì người dùng không thấy).
   const bodies = Array.from(document.querySelectorAll<HTMLElement>("div.a3s"))
     .filter((b) => b.getClientRects().length > 0 && b.innerText.trim());
-  const body = bodies.at(-1);
-  if (!body) return null;
+  const body = bodies.at(-1) ??
+    Array.from(document.querySelectorAll<HTMLElement>("div.ii")).filter((b) => isVisible(b) && b.innerText.trim()).at(-1);
+  if (!body) return readHeaderOnly(subject);
+  unreadSince = 0;
   const message = body.closest<HTMLElement>("div.adn, div.gs") ?? body.parentElement!;
   const senderEl = message.querySelector<HTMLElement>("span.gD[email]") ??
     document.querySelector<HTMLElement>("span.gD[email]");
@@ -44,6 +65,10 @@ function readOpenEmail(): { key: string; info: EmailInfo; anchor: HTMLElement } 
   return { key, info, anchor: body };
 }
 
+const currentSender = () => {
+  const el = Array.from(document.querySelectorAll<HTMLElement>("span.gD[email]")).filter(isVisible).at(-1);
+  return `<${el?.getAttribute("email") ?? ""}>`;
+};
 const hasBanner = () => Array.from(document.querySelectorAll(`.${BANNER_CLASS}`)).some(isVisible);
 
 function bannerShell(anchor: HTMLElement, cls: string): HTMLDivElement {
@@ -57,6 +82,7 @@ function bannerShell(anchor: HTMLElement, cls: string): HTMLDivElement {
            font: 14px/1.45 system-ui, sans-serif; }
     .phishing { background: #c62828; } .suspicious { background: #ef6c00; }
     .safe, .loading { padding: 6px 12px; font-size: 13px; color: #1e4620; background: #e7f6ee; border: 1px solid #b7dfc5; }
+    .unread { padding: 8px 12px; font-size: 13px; color: #5c4400; background: #fff8e1; border: 1px solid #f0d98c; }
     .loading { color: #5d6b82; background: #f5f7fb; border-color: #e2e7f0; }
     ul { margin: 6px 0 0 18px; padding: 0; }
     .tip { margin-top: 6px; }
@@ -108,6 +134,14 @@ function checksBox(r: AnalysisResult): HTMLElement | null {
 }
 
 function showBanner(anchor: HTMLElement, r: AnalysisResult): void {
+  if (r.verdict === "safe" && r.partial) {
+    bannerShell(anchor, "unread").textContent = "🛡️ PhishGuard chưa đọc được nội dung thư này (Gmail hiển thị trong khung riêng), "
+      + "nên chưa kết luận được. Địa chỉ người gửi và tiêu đề chưa thấy gì lạ. "
+      + (/^.*<drive-shares[^>]*@google\.com>$/.test(currentSender())
+        ? "Google chỉ chuyển giúp lời mời: ai cũng chia sẻ được, hãy chắc bạn quen người chia sẻ rồi mới mở."
+        : "Hãy tự xem kỹ link trước khi bấm.");
+    return;
+  }
   if (r.verdict === "safe") {
     const box = bannerShell(anchor, "safe");
     box.append("✓ PhishGuard đã kiểm tra: chưa thấy dấu hiệu lừa đảo trong email này.");
@@ -145,7 +179,7 @@ async function check(): Promise<void> {
   }
   if (analyzed.has(mail.key)) {
     const r = analyzed.get(mail.key);
-    if (r && !hasBanner()) showBanner(mail.anchor, r);
+    if (!hasBanner()) r ? showBanner(mail.anchor, r) : showLoading(mail.anchor); // Gmail vẽ lại thì gắn lại thanh
     return;
   }
   analyzed.set(mail.key, null); // đánh dấu đang xử lý, tránh gửi trùng
