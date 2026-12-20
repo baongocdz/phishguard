@@ -330,3 +330,11 @@ def test_page_text_limit_and_ai_off():
     client, _ = make_client()
     assert ask(client, "?", url="https://tdmu.edu.vn/", page={"text": "a" * 5001}).status_code == 422
     assert ask(client, "?", url="https://tdmu.edu.vn/", page={"text": "abc"}).status_code == 503
+
+
+def test_vietnamese_known_site_is_not_called_tranco_top():
+    import asyncio
+    from app.schemas import AnalyzeResponse, PageSignals
+    scan = AnalyzeResponse(verdict="safe", score=0, reasons=[], source="heuristic")
+    facts = " ".join(asyncio.run(page_facts.page_facts("https://www.topcv.vn/login", PageSignals(), scan)))
+    assert "Tranco" not in facts and "Việt Nam" in facts

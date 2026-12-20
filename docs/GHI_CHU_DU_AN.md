@@ -654,4 +654,8 @@ temperature 0, cùng 85 câu test → `training/chat_data/data/gguf_answers.json
 - **Còn lại (19/12/2026):** (1) commit + push phần sửa bảo vệ mật khẩu ngày 18/12, `mo_trang_demo.bat` và file này (bản đã push mới nhất là `cbf049e`);
   (2) kiểm tra Render đang chạy commit nào; (3) chạy `scripts.seed` nếu chưa chạy (chưa có ghi nhận đã chạy); (4) thử tra STK trên Render bằng trình duyệt;
   (5) kiểm tra `PHISHGUARD_SAFE_BROWSING_KEY` trên Render.
+- **Hiển thị gây khó hiểu (sinh viên báo, 20/12/2026):** animevietsub.zone hiện "An toàn · 0,15" nhưng lý do ghi "giống trang lừa đảo (78%)", và không
+  nhắc gì về banner cờ bạc. Chỉ sửa hiển thị, **không đổi điểm và luật chấm**: (1) dưới ngưỡng thì lý do học máy ghi "hơi lạ... chưa đủ để coi là đáng ngờ";
+  (2) có điểm mà dưới 0,3 thì ghi "Chưa thấy dấu hiệu lừa đảo" thay cho "An toàn"; (3) popup nhắc khi banner ra ngoài trỏ tới tên miền nhà cái hoặc ảnh có tên nhà cái
+  (alt, title, tên file). Còn sót: link đi vòng mà ảnh không ghi tên, banner trong iframe. `CACHE_VERSION` v20.
 - Chạy ở máy: mở LM Studio, nạp model với tên `phishguard`, bật server (cổng 1234), rồi `uvicorn app.main:app --port 8000`.

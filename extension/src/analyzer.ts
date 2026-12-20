@@ -88,6 +88,23 @@ function gamblingHost(host: string): string | undefined {
   return host.split(".").slice(0, -1).join(".").split(/[.-]/).find((t) => GAMBLING_HOST.test(t));
 }
 
+/** Một link ra ngoài có gắn ảnh/banner: tên máy của link, và chữ của ảnh (alt, title, tên file). */
+export interface AdLink { host: string; text: string }
+
+/** Tên nhà cái mà banner trên trang quảng cáo (uk88, yo88...). Không cộng điểm: chỉ để nhắc người dùng đừng bấm. */
+export function gamblingAds(links: AdLink[]): string[] {
+  const found = new Set<string>();
+  for (const { host, text } of links) {
+    const byHost = gamblingHost(host);
+    if (byHost) found.add(byHost);
+    // Link đi vòng (bit.ly...) thì nhìn chữ của ảnh. Tên phải có số hoặc đủ dài: "stake", "debet" cũng là từ thường.
+    const byText = text.toLowerCase().split(/[^a-z0-9]+/)
+      .find((t) => t.length >= 4 && t.length <= 20 && (/\d/.test(t) || t.length >= 6) && GAMBLING_HOST.test(t));
+    if (byText) found.add(byText);
+  }
+  return [...found];
+}
+
 function isOfficial(host: string, domains: string[]): boolean {
   return domains.some((d) => host === d || host.endsWith("." + d));
 }

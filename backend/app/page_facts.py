@@ -6,7 +6,7 @@ AI chỉ nhận các dòng này để khuyên nên làm gì. Không biết thì 
 from . import domain_age
 from .domains import is_ip, registrable_domain, urlsplit
 from .heuristics import BRANDS, USER_CONTENT, is_trusted_host
-from .popular import is_popular
+from .popular import VN_KNOWN, is_popular
 from .schemas import AnalyzeResponse, PageSignals
 from .service import RESTRICTED_SUFFIX
 from .threatfeeds import USER_CONTENT as SHARED_PLATFORMS
@@ -93,6 +93,8 @@ async def page_facts(url: str, page: PageSignals, scan: AnalyzeResponse) -> list
             facts.append(f"Đúng tên miền chính thức của {brand_of(host)}.")
         elif RESTRICTED_SUFFIX.search(host):
             facts.append("Đuôi tên miền dành riêng cho cơ quan nhà nước, quân đội hoặc trường học.")
+        elif base in VN_KNOWN:
+            facts.append("Nằm trong danh sách trang lớn, quen thuộc ở Việt Nam do PhishGuard lập.")
         elif is_popular(host):
             facts.append("Nằm trong nhóm khoảng 10.000 trang được truy cập nhiều nhất thế giới (danh sách Tranco).")
         elif scan.source == "whitelist":

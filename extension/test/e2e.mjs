@@ -43,6 +43,9 @@ const PAGES = {
     ${Array.from({ length: 300 }, (_, i) => `<p>Đoạn giới thiệu số ${i} về hoạt động phong trào của nhà trường trong năm.</p>`).join("")}
     <h2>Học phí</h2><p>Mỗi kỳ 15 triệu đồng</p><p>Thẻ 9704 3612 3456 7890</p>
     <form><label>Họ và tên <input name="n" value="NGUYEN BI MAT"></label><input type="password" value="matkhau-bi-mat"></form></body>`,
+  "/gamble-ads.html": `<!doctype html><meta charset="utf-8"><title>Xem phim</title><body><p>Tập 12</p>
+    <a href="https://uk88.example/"><img src="/a.gif"></a><a href="https://short.example/x"><img src="/b.gif" alt="YO88 khai xuân"></a>
+    <a href="https://film.example/"><img src="/stake.jpg" alt="At Stake"></a></body>`,
   "/clean.html": `<!doctype html><meta charset="utf-8"><title>Trang thường</title><body><p>Xin chào</p></body>`,
   // Kiểu web phim lậu, nhưng mạng quảng cáo KHÔNG có trong danh sách (trang mở ở localhost, trang đích ở "web" khác: 127.0.0.1;
   // không đặt trang nguồn ở 127.0.0.1 vì banner "đáng ngờ" (địa chỉ IP) sẽ che nút).
@@ -167,6 +170,35 @@ await test("Bài báo về triệt phá cờ bạc → không cảnh báo", asyn
   await page.goto(`${SAFE}/gambling-news.html`);
   await sleep(7000);
   if (await page.evaluate(() => !!document.getElementById("phishguard-banner-host"))) throw new Error("báo nhầm bài báo");
+});
+
+await test("Popup: trang có banner nhà cái → nhắc đừng bấm; trang thường → không nhắc", async () => {
+  const note = async (path) => {
+    const p = await browser.newPage();
+    await p.goto(SAFE + path);
+    await p.bringToFront();
+    const tab = await waitFor(() => worker.evaluate(async (url) => {
+      const t = (await chrome.tabs.query({})).find((x) => x.url === url);
+      const saved = Object.values(await chrome.storage.session.get(null)).some((v) => v?.url === url);
+      return t && saved ? { id: t.id, url: t.url } : null;
+    }, SAFE + path), 30000);
+    const pop = await browser.newPage();
+    await pop.evaluateOnNewDocument((t) => { chrome.tabs.query = async () => [t]; }, tab);
+    await pop.goto(`chrome-extension://${extId}/popup.html`);
+    try {
+      await waitFor(() => pop.$eval("#verdict", (e) => /điểm/.test(e.textContent)), 10000);
+      await sleep(800);
+      return await pop.$eval("#gamble-info", (e) => (e.classList.contains("hidden") ? "" : e.textContent));
+    } finally {
+      await pop.close().catch(() => {});
+      await p.close();
+    }
+  };
+  const ads = await note("/gamble-ads.html");
+  if (!/uk88, yo88\)/.test(ads)) throw new Error(`sai: ${ads}`);
+  const clean = await note("/clean.html");
+  if (clean) throw new Error(`nhắc nhầm: ${clean}`);
+  return ads.slice(0, 60);
 });
 
 await test("Rê chuột vào link giả → tooltip cảnh báo", async () => {

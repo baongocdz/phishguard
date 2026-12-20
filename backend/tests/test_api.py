@@ -842,3 +842,18 @@ def test_email_reasons_quote_original_words():
     r = run_email_rules(EmailRequest(body="Tài khoản sẽ bị tạm khóa, nhập mật khẩu. This site is blocked."))
     assert any("“tạm khóa”" in x for x in r.reasons) and any("“mật khẩu”" in x for x in r.reasons)
     assert not any("locked" in x for x in r.reasons)
+
+
+def test_ml_reason_is_soft_when_still_safe():
+    """Kết luận an toàn mà lý do ghi "giống trang lừa đảo (78%)" là tự mâu thuẫn (animevietsub.zone, 20/12/2026)."""
+    from app.schemas import AnalyzeResponse, Signal
+    from app.service import soften_ml_reason
+    req = AnalyzeRequest(url="https://animevietsub.zone/", hostname="animevietsub.zone", protocol="https:")
+    hard = "Mô hình học máy đánh giá tên miền giống trang lừa đảo (78%)."
+    low = AnalyzeResponse(verdict="safe", score=0.15, reasons=[hard], source="heuristic",
+                          breakdown=[Signal(layer="ml", label=hard, points=0.15)])
+    soft = soften_ml_reason(req, low)
+    assert soft.score == 0.15 and "chưa đủ để coi là đáng ngờ" in soft.reasons[0]
+    assert soft.breakdown[0].label == soft.reasons[0]
+    high = low.model_copy(update={"verdict": "suspicious", "score": 0.3})
+    assert soften_ml_reason(req, high).reasons == [hard]

@@ -1,4 +1,4 @@
-import { askAboutPage, explainPage, isLanHost } from "./analyzer";
+import { askAboutPage, explainPage, gamblingAds, isLanHost, type AdLink } from "./analyzer";
 import { API_BASE } from "./config";
 import { baseDomain, protectedGroup, type PwEntry } from "./pwguard-bg";
 import { pickText, PRIVATE_APPS, readPage, type PageRead } from "./pagetext";
@@ -7,6 +7,9 @@ import { describeQrText, parseVietQr, qrUrl, type VietQr } from "./qrtext";
 import type { AccountCheck, AnalysisResult, ChatTurn, EmailResult, ExtMessage, HistoryItem } from "./types";
 
 const LABEL = { safe: "An toàn", suspicious: "Đáng ngờ", phishing: "Lừa đảo" } as const;
+/** Có cộng điểm mà chưa tới ngưỡng thì không khẳng định "An toàn". */
+const labelOf = (r: { verdict: keyof typeof LABEL; score: number }) =>
+  r.verdict === "safe" && r.score > 0 ? "Chưa thấy dấu hiệu lừa đảo" : LABEL[r.verdict];
 const SOURCE: Record<string, string> = {
   blacklist: "danh sách đen", whitelist: "danh sách tin cậy", cache: "kết quả đã lưu", safebrowsing: "Google Safe Browsing",
   heuristic: "bộ luật + học máy", gemini: "bộ luật + AI Gemini", email: "bộ luật email",
@@ -65,7 +68,7 @@ function renderChecks(result: AnalysisResult): void {
 
 function showVerdict(result: AnalysisResult): void {
   $("verdict").className = `chip ${result.verdict}`;
-  $("verdict").textContent = `${LABEL[result.verdict]} · điểm ${vnNum(result.score)}`;
+  $("verdict").textContent = `${labelOf(result)} · điểm ${vnNum(result.score)}`;
   const meter = $("meter");
   meter.classList.remove("hidden");
   meter.setAttribute("aria-label", `Mức nguy hiểm ${vnNum(result.score)} trên 1`);
@@ -131,8 +134,8 @@ const vnNum = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",")
 
 /** Giải thích điểm từ chính kết quả đang hiện trên popup, không hỏi AI. */
 export function scoreLines(r: AnalysisResult): string[] {
-  const head = `${vnNum(r.score)} trên 1 (càng cao càng nguy hiểm) → ${LABEL[r.verdict]}.`;
-  const scale = "Thang điểm: dưới 0,3 là an toàn, từ 0,3 là đáng ngờ, từ 0,6 là lừa đảo.";
+  const head = `${vnNum(r.score)} trên 1 (càng cao càng nguy hiểm) → ${labelOf(r)}.`;
+  const scale = "Thang điểm: dưới 0,3 là chưa đủ dấu hiệu, từ 0,3 là đáng ngờ, từ 0,6 là lừa đảo.";
   if (r.source === "whitelist") return [head, "Tên miền có trong danh sách tin cậy nên kết luận ngay, không cần cộng điểm."];
   if (r.source === "blacklist") return [head, "Tên miền có trong danh sách đen nên kết luận ngay, không cần cộng điểm."];
   const parts = (r.breakdown ?? []).filter((s) => s.points > 0)
@@ -153,6 +156,29 @@ async function readPageSignals(tabId: number): Promise<{ hasPasswordField: boole
     if (frame?.result) return frame.result;
   } catch { /* trang không cho đọc: bỏ qua thông tin này */ }
   return { hasPasswordField: null, formCount: 0 };
+}
+
+/** Trang không lừa đảo nhưng treo banner nhà cái: nhắc đừng bấm. Đọc ngay trong trình duyệt, không gửi đi đâu. */
+async function showGamblingAds(tabId: number): Promise<void> {
+  try {
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (): AdLink[] => Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))
+        .filter((a) => /^https?:$/.test(a.protocol) && a.hostname !== location.hostname && a.querySelector("img, video, picture"))
+        .slice(0, 300)
+        .map((a) => ({
+          host: a.hostname,
+          text: [a.title, ...Array.from(a.querySelectorAll("img")).map((i) =>
+            `${i.alt} ${i.title} ${(i.currentSrc || i.src).startsWith("data:") ? "" : (i.currentSrc || i.src).split(/[?#]/)[0].split("/").pop()}`,
+          )].join(" ").slice(0, 500),
+        })),
+    });
+    const names = gamblingAds(frame?.result ?? []);
+    if (!names.length) return;
+    $("gamble-info").textContent = `⚠ Trang có quảng cáo cờ bạc (${names.slice(0, 4).join(", ")}${names.length > 4 ? "…" : ""}). `
+      + "Đừng bấm vào banner: kết quả ở trên chỉ chấm trang này, không chấm trang được quảng cáo.";
+    $("gamble-info").classList.remove("hidden");
+  } catch { /* trang không cho đọc: bỏ qua */ }
 }
 
 function setupExplain(tab: chrome.tabs.Tab, url: URL, shown: AnalysisResult): void {
@@ -348,6 +374,7 @@ async function showTabResult(tab: chrome.tabs.Tab | undefined): Promise<void> {
     return;
   }
   if (!/^https?:$/.test(url.protocol)) return;
+  if (result.verdict === "safe" && !PRIVATE_APPS.has(url.hostname)) void showGamblingAds(tab!.id!);
   setupExplain(tab!, url, result);
   await setupAsk(tab!, url, result);
   const kind = result.verdict === "safe" ? "phishing" : "false_positive";
@@ -608,7 +635,7 @@ function renderQrItem(f: FoundQr, tabId: number): { el: HTMLElement; done: Promi
       }
       box.className = `qr-box ${r.verdict}`;
       chip.className = `chip ${r.verdict}`;
-      chip.textContent = `${LABEL[r.verdict]} · điểm ${r.score}`;
+      chip.textContent = `${labelOf(r)} · điểm ${vnNum(r.score)}`;
       if (r.verdict !== "safe") {
         const list = document.createElement("ul");
         renderReasons(list, r.reasons);

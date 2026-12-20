@@ -1,6 +1,8 @@
 // Trang kiểm tra công khai: Link / Mã QR / Email / Tin nhắn.
 const $ = (id) => document.getElementById(id);
 const LABEL = { safe: "An toàn", suspicious: "Đáng ngờ", phishing: "Lừa đảo" };
+// Có cộng điểm mà chưa tới ngưỡng thì không khẳng định "An toàn".
+const labelOf = (r) => (r.verdict === "safe" && r.score > 0 ? "Chưa thấy dấu hiệu lừa đảo" : LABEL[r.verdict] || r.verdict);
 const COLOR = { safe: "var(--safe)", suspicious: "var(--suspicious)", phishing: "var(--phishing)" };
 const SOURCE = {
   blacklist: "Danh sách đen", whitelist: "Danh sách tin cậy", cache: "Kết quả đã lưu", safebrowsing: "Google Safe Browsing",
@@ -117,7 +119,7 @@ function showResult(r, target, extra = []) {
     : breakdown.length ? "" : el("p", { class: "muted" }, "Không phát hiện dấu hiệu bất thường.");
 
   const children = [
-    resultHead(r.verdict, pct, LABEL[r.verdict] || r.verdict, ADVICE[r.verdict] || "",
+    resultHead(r.verdict, pct, labelOf(r), ADVICE[r.verdict] || "",
       [`Mức nguy hiểm ${pct}/100`, `Nguồn: ${SOURCE[r.source] || r.source}`]),
     target ? targetLine(target.label, target.value) : "",
     ...extra,

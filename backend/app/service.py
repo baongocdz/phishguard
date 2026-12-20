@@ -21,7 +21,7 @@ log = logging.getLogger("phishguard.service")
 SEVERITY = {"safe": 0, "suspicious": 1, "phishing": 2}
 # Tăng khi đổi cách chấm hoặc định dạng kết quả để bỏ qua kết quả cũ trong cache
 # (v2: có breakdown, tên miền na ná, Safe Browsing, mạng nội bộ).
-CACHE_VERSION = "v19"
+CACHE_VERSION = "v20"
 
 
 OWN_HOSTS = {"phishguard-backend-g3w0.onrender.com"}  # chính trang PhishGuard
@@ -85,6 +85,18 @@ def apply_ml(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
 
 # accounts.krafton.com, online.acb.com.vn; KHÔNG khớp belep-telekom-hu.vh23952.vh.net.pl (khách thuê hosting tự đặt).
 SIMPLE_SUBDOMAIN = re.compile(r"^(?:[a-z]{1,20}\.){0,2}$")
+
+
+def soften_ml_reason(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
+    """Kết luận vẫn là an toàn thì không ghi "giống trang lừa đảo (78%)": người đọc tưởng tự mâu thuẫn. Điểm giữ nguyên."""
+    old = {s.label for s in result.breakdown if s.layer == "ml"}
+    if result.verdict != "safe" or not old:
+        return result
+    why = url_reasons(req.hostname.lower())
+    note = "Tên miền hơi lạ theo mô hình học máy, nhưng chưa đủ để coi là đáng ngờ" + (f" ({', '.join(why)})." if why else ".")
+    return result.model_copy(update={
+        "reasons": [note if r in old else r for r in result.reasons],
+        "breakdown": [s.model_copy(update={"label": note}) if s.layer == "ml" else s for s in result.breakdown]})
 
 
 async def drop_ml_if_established(req: AnalyzeRequest, result: AnalyzeResponse) -> AnalyzeResponse:
@@ -260,6 +272,7 @@ async def _analyze(db, req: AnalyzeRequest) -> AnalyzeResponse:
         else:
             result = merge(result, g)
 
+    result = soften_ml_reason(req, result)
     if not gemini_failed:
         await _save_cache(db, key, req.hostname, result)
     return result
